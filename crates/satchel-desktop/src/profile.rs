@@ -163,6 +163,7 @@ pub(crate) fn load(config_dir: &Path) -> Result<Option<Profile>, Error> {
         None if object_store.is_some() => StorageKind::S3,
         None => StorageKind::Directory,
         Some("directory") => StorageKind::Directory,
+        Some("gdrive") => StorageKind::GoogleDrive,
         Some("s3") => StorageKind::S3,
         Some("r2") => StorageKind::R2,
         Some("b2") => StorageKind::B2,
@@ -320,6 +321,7 @@ fn write_profile(config_dir: &Path, profile: &Profile) -> Result<(), Error> {
         storage: Some(
             match profile.kind {
                 StorageKind::Directory => "directory",
+                StorageKind::GoogleDrive => "gdrive",
                 StorageKind::S3 => "s3",
                 StorageKind::R2 => "r2",
                 StorageKind::B2 => "b2",

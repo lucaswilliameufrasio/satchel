@@ -718,21 +718,21 @@ impl Client {
             let base = self.bases.get(&path);
             let remote = found.get(&path);
             let remote_stored = remote_version(latest, remote, &path)?;
-            // Bytes taken from a peer keep its modification time, so a work file with
-            // the remote size and time is that version even when this device's own
-            // newest snapshot still holds an older one.
+            let remote_changed = remote_content_changed(base, remote, remote_stored.as_ref());
+            // Concurrent edits can have identical sizes and timestamps. Before
+            // settling a new remote version, confirm the work file has its bytes.
             if let (Some(seen), Some(stored)) = (seen, remote_stored.as_ref())
                 && stored.mtime.is_some()
                 && seen.size == stored.size
                 && seen.mtime == stored.mtime
+                && (!remote_changed || same_as_remote(repo, &self.work, &path, Some(stored))?)
             {
-                if remote_content_changed(base, remote, Some(stored)) {
+                if remote_changed {
                     plans.push((path, Plan::Settle(stored.clone())));
                 }
                 continue;
             }
             let local_changed = local_change(base, seen, materialize);
-            let remote_changed = remote_content_changed(base, remote, remote_stored.as_ref());
             if !local_changed && !remote_changed {
                 if materialize
                     && seen.is_none()

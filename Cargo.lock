@@ -5343,6 +5343,7 @@ dependencies = [
  "rustls-platform-verifier",
  "serde",
  "serde_json",
+ "serde_urlencoded",
  "sync_wrapper",
  "tokio",
  "tokio-rustls",
@@ -5684,15 +5685,18 @@ dependencies = [
 name = "satchel-desktop"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "image",
  "jiff",
  "keyring",
  "ksni",
  "rand 0.10.3",
+ "reqwest",
  "satchel-core",
  "satchel-pair",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "sys-locale",
  "tempfile",
  "testcontainers",

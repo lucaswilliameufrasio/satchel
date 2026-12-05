@@ -101,15 +101,17 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val fixture = intent.getBooleanExtra(EXTRA_FIXTURE, false)
         val sampleRoot = File(cacheDir, "sample").absolutePath
         val sampleAllowed = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        val storePath = intent.getStringExtra(EXTRA_STORE)
+        val fixture = sampleAllowed && intent.getBooleanExtra(EXTRA_FIXTURE, false)
+        val storePath = if (sampleAllowed) intent.getStringExtra(EXTRA_STORE) else null
         val pairRequested = intent.getBooleanExtra(EXTRA_PAIR, false)
         val vault = SecureGrant(filesDir)
         val pendingVault = SecureGrant(filesDir, PENDING_GRANT)
         vault.migrateLegacy()
         val storedGrant = vault.read()
+        val driveAuth = if (BuildConfig.GOOGLE_DRIVE_ENABLED) DriveAuthorization(this) else null
+        val driveGrant = storedGrant?.let { org.json.JSONObject(it).optString("kind") == "gdrive" } == true
         val canPair = storedGrant == null && !fixture && storePath.isNullOrEmpty()
         val showPair = pairRequested && canPair
         val apelido = { readDeviceLabel(filesDir) }
@@ -142,6 +144,14 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 var session by remember { mutableStateOf(initialSession) }
+                suspend fun refreshDrive(interactive: Boolean) {
+                    if (!driveGrant) return
+                    val token = driveAuth?.token(interactive) ?: return
+                    val saved = withContext(Dispatchers.IO) {
+                        runCatching { vault.refreshDriveToken(token) }.getOrNull()
+                    }
+                    if (saved != null) session = CatalogSession(GrantCatalog(saved, apelido, openFolder))
+                }
                 var hasGrant by remember { mutableStateOf(storedGrant != null) }
                 val ordinary = !fixture && storePath.isNullOrEmpty()
                 val canCreate = ordinary && !hasGrant
@@ -179,6 +189,14 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 val lifecycle = LocalLifecycleOwner.current.lifecycle
+                LaunchedEffect(driveGrant) {
+                    if (driveGrant) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                        while (isActive) {
+                            delay(30 * 60 * 1000L)
+                            refreshDrive(interactive = false)
+                        }
+                    }
+                }
                 LaunchedEffect(hasGrant) {
                     if (!ordinary || !hasGrant) {
                         return@LaunchedEffect
@@ -197,11 +215,13 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+                var selectedLane by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+                var choosingLane by remember { mutableStateOf(false) }
                 val pickFolder = rememberLauncherForActivityResult(
                     ActivityResultContracts.OpenDocumentTree(),
                 ) { picked ->
                     if (picked != null) {
-                        val kept = runCatching { folderChoice.choose(contentResolver, picked) }.isSuccess
+                        val kept = runCatching { folderChoice.choose(contentResolver, picked, selectedLane) }.isSuccess
                         folderUri = folderChoice.read()
                         if (kept) {
                             runFolder()
@@ -211,6 +231,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 LaunchedEffect(fixture, storePath, storedGrant) {
+                    refreshDrive(interactive = false)
                     if (ordinary && pendingVault.exists()) {
                         val moved = withContext(Dispatchers.IO) {
                             settleRecovery(vault, pendingVault) { grant ->
@@ -231,23 +252,44 @@ class MainActivity : ComponentActivity() {
                         runFolder()
                     }
                 }
-                when (val current = screen) {
-                    CatalogScreenState.Loading -> StatusText(stringResource(R.string.catalog_loading))
-                    CatalogScreenState.Failed -> StatusText(stringResource(R.string.catalog_open_failed)) {
+                val laneRows = (screen as? CatalogScreenState.Ready)?.rows.orEmpty().filter { it.folderId != null }
+                if (choosingLane) {
+                    androidx.compose.material3.AlertDialog(onDismissRequest = { choosingLane = false },
+                        title = { Text(stringResource(R.string.choose_remote_folder)) },
+                        text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                            for (row in laneRows) {
+                                TextButton(onClick = { selectedLane = row.folderId.orEmpty(); choosingLane = false; pickFolder.launch(folderUri) }) { Text(row.path) }
+                            }
+                        } },
+                        confirmButton = { TextButton(onClick = { choosingLane = false }) { Text(stringResource(android.R.string.cancel)) } })
+                }
+                var viewingDownloads by remember { mutableStateOf(false) }
+                val onDownloads: (() -> Unit)? = if (hasGrant && ordinary) ({ viewingDownloads = true }) else null
+                if (viewingDownloads) {
+                    OfflineFiles(filesDir) { viewingDownloads = false }
+                } else when (val current = screen) {
+                    CatalogScreenState.Loading -> StatusText(stringResource(R.string.catalog_loading), onDownloads)
+                    CatalogScreenState.Failed -> StatusText(stringResource(R.string.catalog_open_failed), onDownloads) {
                         val opened = session
                         if (opened != null) {
                             screen = CatalogScreenState.Loading
                             scope.launch {
-                                screen = withContext(Dispatchers.IO) { openCatalog(opened) }
+                                refreshDrive(interactive = true)
+                                screen = withContext(Dispatchers.IO) { openCatalog(session ?: opened) }
                             }
                         }
                     }
                     is CatalogScreenState.Ready -> CatalogScreen(
                         current.rows,
                         canPair && !hasGrant,
+                        onDownloads = onDownloads,
                         canCreate = canCreate,
                         onCreate = { screen = CatalogScreenState.Creating(CreateForm()) },
+                        onRecover = { screen = CatalogScreenState.Creating(CreateForm(storage = StorageChoice.S3, recoveryPassword = "")) },
                         canInvite = canInvite,
+                        drive = driveGrant,
+                        manageDevices = { key -> NativeCatalog.manageDevices(vault.read().orEmpty(), key) },
+                        onAuthorize = { screen = CatalogScreenState.Authorizing },
                         onChangeRecovery = {
                             screen = CatalogScreenState.ChangingRecovery(busy = false, failed = false)
                         },
@@ -256,7 +298,9 @@ class MainActivity : ComponentActivity() {
                         } else {
                             null
                         },
-                        onChooseFolder = { pickFolder.launch(folderUri) },
+                        onChooseFolder = {
+                            if (laneRows.isEmpty()) { selectedLane = ""; pickFolder.launch(folderUri) } else { choosingLane = true }
+                        },
                         onSyncFolder = runFolder,
                         onInvite = {
                             scope.launch {
@@ -265,6 +309,8 @@ class MainActivity : ComponentActivity() {
                                 }
                                 if (started != null) {
                                     screen = started
+                                } else {
+                                    screen = CatalogScreenState.InviteFailed
                                 }
                             }
                         },
@@ -403,25 +449,35 @@ class MainActivity : ComponentActivity() {
                                     return@launch
                                 }
                                 session = joined
+                                hasGrant = true
                                 phoneId = localDeviceId(true, readStoredDeviceId(filesDir))
-                                val opened = withContext(Dispatchers.IO) {
+                                screen = withContext(Dispatchers.IO) {
                                     openCatalog(joined)
                                 }
-                                if (opened is CatalogScreenState.Failed) {
-                                    vault.clear()
-                                    session = null
-                                    screen = CatalogScreenState.Pairing(
-                                        address,
-                                        code,
-                                        fingerprint,
-                                        storedApelido,
-                                        false,
-                                        true,
-                                    )
-                                } else {
-                                    screen = opened
-                                }
                             }
+                        },
+                    )
+                    CatalogScreenState.InviteFailed -> StatusText(stringResource(R.string.invite_start_failed)) {
+                        recreate()
+                    }
+                    is CatalogScreenState.InviteResult -> PhoneScaffold(title = stringResource(R.string.devices_title), onBack = { recreate() }) { padding ->
+                        Column(Modifier.padding(padding).padding(20.dp)) {
+                            Text(stringResource(current.message))
+                            TextButton(onClick = { recreate() }) { Text(stringResource(R.string.catalog_title)) }
+                        }
+                    }
+                    CatalogScreenState.Authorizing -> AuthorizeScreen(
+                        endpoint = org.json.JSONObject(vault.read().orEmpty()).optString("endpoint"),
+                        onBack = { recreate() },
+                        authorize = { recovery, key, secret, token ->
+                            val ok = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    val grant = NativeCatalog.authorizePhone(vault.read().orEmpty(), recovery, key, secret, token)
+                                    vault.write(grant)
+                                }.isSuccess
+                            }
+                            if (ok) recreate()
+                            ok
                         },
                     )
                     is CatalogScreenState.Creating -> CreateScreen(
@@ -443,8 +499,16 @@ class MainActivity : ComponentActivity() {
                             }
                             screen = CatalogScreenState.Creating(form.copy(busy = true, failed = false))
                             scope.launch {
+                                val authorized = if (form.storage == StorageChoice.Drive) {
+                                    val token = driveAuth?.token(interactive = true)
+                                    if (token == null) {
+                                        screen = CatalogScreenState.Creating(form.copy(failed = true, reason = "google"))
+                                        return@launch
+                                    }
+                                    form.copy(driveToken = token)
+                                } else form
                                 val result = withContext(Dispatchers.IO) {
-                                    createRepositoryFile(filesDir, form)
+                                    createRepositoryFile(filesDir, authorized)
                                 }
                                 if (result.password == null) {
                                     screen = CatalogScreenState.Creating(
@@ -453,6 +517,12 @@ class MainActivity : ComponentActivity() {
                                     return@launch
                                 }
                                 hasGrant = result.stored
+                                if (form.recoveryPassword != null) {
+                                    if (result.stored) recreate() else {
+                                        screen = CatalogScreenState.Creating(form.copy(busy = false, failed = true, reason = "restore_vault"))
+                                    }
+                                    return@launch
+                                }
                                 phoneId = localDeviceId(result.stored, readStoredDeviceId(filesDir))
                                 val warning = when {
                                     !result.stored -> R.string.vault_failed
@@ -497,6 +567,10 @@ class MainActivity : ComponentActivity() {
                         current.password,
                         current.warning,
                         onDone = {
+                            if (vault.read()?.let { org.json.JSONObject(it).optString("kind") == "gdrive" } == true) {
+                                recreate()
+                                return@RecoveryScreen
+                            }
                             val opened = CatalogSession(
                                 GrantCatalog(vault.read().orEmpty(), apelido, openFolder),
                             )
@@ -515,7 +589,7 @@ class MainActivity : ComponentActivity() {
                                 val now = screen
                                 if (now is CatalogScreenState.Holding && !now.busy) {
                                     if (shown == null) {
-                                        screen = CatalogScreenState.Ready(session?.rows ?: emptyList(), false)
+                                        screen = CatalogScreenState.InviteResult(R.string.invite_ended)
                                         return@LaunchedEffect
                                     }
                                     val approval = approvalFrom(shown)
@@ -532,8 +606,8 @@ class MainActivity : ComponentActivity() {
                             current.busy,
                             current.failed,
                             current.qr,
-                            onApprove = { decideHolding(vault.read().orEmpty(), true, current, { screen = it }, scope, session) },
-                            onDeny = { decideHolding(vault.read().orEmpty(), false, current, { screen = it }, scope, session) },
+                            onApprove = { decideHolding(vault.read().orEmpty(), true, current, { screen = it }, scope) },
+                            onDeny = { decideHolding(vault.read().orEmpty(), false, current, { screen = it }, scope) },
                             onBack = {
                                 NativeCatalog.holdClose()
                                 screen = CatalogScreenState.Ready(session?.rows ?: emptyList(), false)
@@ -613,6 +687,8 @@ private sealed interface CatalogScreenState {
     ) : CatalogScreenState
 
     data object Failed : CatalogScreenState
+    data object Authorizing : CatalogScreenState
+    data object InviteFailed : CatalogScreenState
 
     data class Pairing(
         val address: String,
@@ -631,6 +707,7 @@ private sealed interface CatalogScreenState {
     ) : CatalogScreenState
 
     data class Creating(val form: CreateForm) : CatalogScreenState
+    data class InviteResult(val message: Int) : CatalogScreenState
 
     data class Recovery(val password: String, @androidx.annotation.StringRes val warning: Int?) : CatalogScreenState
 
@@ -684,7 +761,6 @@ private fun decideHolding(
     current: CatalogScreenState.Holding,
     show: (CatalogScreenState) -> Unit,
     scope: kotlinx.coroutines.CoroutineScope,
-    session: CatalogSession?,
 ) {
     if (current.busy) {
         return
@@ -700,9 +776,9 @@ private fun decideHolding(
             }
         }
         if (done) {
-            show(CatalogScreenState.Ready(session?.rows ?: emptyList(), false))
+            show(CatalogScreenState.InviteResult(if (approve) R.string.invite_approved else R.string.invite_denied))
         } else {
-            show(current.copy(busy = false, failed = true))
+            show(CatalogScreenState.InviteResult(R.string.invite_ended))
         }
     }
 }
@@ -891,9 +967,14 @@ internal fun PhoneScaffold(
 private fun CatalogScreen(
     rows: List<CatalogRow>,
     canPair: Boolean,
+    onDownloads: (() -> Unit)?,
     canCreate: Boolean,
     onCreate: () -> Unit,
+    onRecover: () -> Unit,
     canInvite: Boolean,
+    drive: Boolean,
+    manageDevices: (String) -> String,
+    onAuthorize: () -> Unit,
     onChangeRecovery: () -> Unit,
     folder: FolderCard?,
     onChooseFolder: () -> Unit,
@@ -904,7 +985,8 @@ private fun CatalogScreen(
 ) {
     val zone = ZoneId.systemDefault()
     val words = rememberWords()
-    PhoneScaffold(title = stringResource(R.string.catalog_title), onBack = null, showMark = true) { padding ->
+    var devices by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    PhoneScaffold(title = stringResource(if (devices) R.string.devices_title else R.string.catalog_title), onBack = if (devices) ({ devices = false }) else null, showMark = !devices) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp),
@@ -914,12 +996,19 @@ private fun CatalogScreen(
                 item {
                     ProductCard(onClick = onCreate) { CardText(stringResource(R.string.create_title), stringResource(R.string.create_note)) }
                 }
+                item { TextButton(onClick = onRecover) { Text(stringResource(R.string.restore_existing)) } }
             }
-            if (canInvite) {
+            if (devices) {
                 item {
-                    ProductCard(onClick = onInvite) { CardText(stringResource(R.string.show_invite), stringResource(R.string.invite_note)) }
+                    if (drive) {
+                        Text(stringResource(R.string.google_drive_note))
+                        if (!canInvite) TextButton(onClick = onAuthorize) { Text(stringResource(R.string.verify_button)) }
+                    } else ProductCard(onClick = if (canInvite) onInvite else onAuthorize) {
+                        CardText(stringResource(R.string.show_invite), stringResource(if (canInvite) R.string.invite_note else R.string.verify_owner))
+                    }
                 }
-                item {
+                if (canInvite) item {
+                    DeviceAccessList(manageDevices)
                     ProductCard(onClick = onChangeRecovery) {
                         CardText(
                             stringResource(R.string.recovery_change_title),
@@ -927,6 +1016,15 @@ private fun CatalogScreen(
                         )
                     }
                 }
+                return@LazyColumn
+            }
+            if (folder != null) {
+                item {
+                    TextButton(onClick = { devices = true }) { Text(stringResource(R.string.devices_title)) }
+                }
+            }
+            if (onDownloads != null) {
+                item { TextButton(onClick = onDownloads) { Text(stringResource(R.string.offline_files)) } }
             }
             if (folder != null) {
                 item {
@@ -1231,7 +1329,7 @@ private fun PairScreen(
 }
 
 @androidx.compose.runtime.Composable
-private fun StatusText(message: String, onRetry: (() -> Unit)? = null) {
+private fun StatusText(message: String, onDownloads: (() -> Unit)? = null, onRetry: (() -> Unit)? = null) {
     PhoneScaffold(title = stringResource(R.string.catalog_title), onBack = null, showMark = true) { padding ->
         Column(
             modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp, vertical = 48.dp),
@@ -1248,6 +1346,9 @@ private fun StatusText(message: String, onRetry: (() -> Unit)? = null) {
             )
             if (onRetry != null) {
                 PrimaryButton(stringResource(R.string.try_again), onClick = onRetry)
+            }
+            if (onDownloads != null) {
+                TextButton(onClick = onDownloads) { Text(stringResource(R.string.offline_files)) }
             }
         }
     }

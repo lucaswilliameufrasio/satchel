@@ -50,6 +50,8 @@ impl From<jni::errors::Error> for CatalogFailure {
 
 #[derive(Serialize)]
 struct RowJson<'a> {
+    #[serde(rename = "folderId", skip_serializing_if = "Option::is_none")]
+    folder_id: Option<&'a str>,
     path: &'a str,
     directory: bool,
     size: u64,
@@ -94,9 +96,20 @@ fn sample_catalog_once(root: &Path) -> Result<String, CatalogFailure> {
 }
 
 fn rows_json(entries: &[satchel_core::CatalogEntry]) -> Result<String, CatalogFailure> {
+    folder_rows_json(entries, &[])
+}
+
+fn folder_rows_json(
+    entries: &[satchel_core::CatalogEntry],
+    folders: &[View],
+) -> Result<String, CatalogFailure> {
     let mut rows = Vec::new();
     for entry in entries {
         rows.push(RowJson {
+            folder_id: folders
+                .iter()
+                .find(|view| !view.label.is_empty() && view.label == entry.path)
+                .map(|view| view.lane.as_deref().unwrap_or("")),
             path: &entry.path,
             directory: entry.is_directory,
             size: entry.size,
@@ -247,6 +260,8 @@ fn read_store(spec_path: &Path, path: &str) -> Result<Vec<u8>, CatalogFailure> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct GrantSpec {
+    #[serde(default)]
+    mirror_lane: String,
     endpoint: String,
     bucket_credential: String,
     device_key_password: String,
@@ -314,6 +329,9 @@ fn read_grant(path: &Path) -> Result<GrantSpec, CatalogFailure> {
 }
 
 fn open_grant(spec: &GrantSpec) -> Result<Location, CatalogFailure> {
+    if spec.endpoint == "gdrive" {
+        return phone_drive_location(&spec.bucket_credential);
+    }
     if spec.endpoint.starts_with("http://") || spec.endpoint.starts_with("https://") {
         let access: AccessDoc =
             serde_json::from_str(&spec.bucket_credential).map_err(|_| CatalogFailure)?;
@@ -349,6 +367,26 @@ fn open_grant(spec: &GrantSpec) -> Result<Location, CatalogFailure> {
     Ok(Location::Directory(PathBuf::from(&spec.endpoint)))
 }
 
+fn phone_drive_location(credential: &str) -> Result<Location, CatalogFailure> {
+    #[derive(Deserialize)]
+    struct GoogleRefresh {
+        refresh_token: String,
+        client_id: String,
+    }
+    if credential.starts_with('{') {
+        let doc: GoogleRefresh = serde_json::from_str(credential).map_err(|_| CatalogFailure)?;
+        return Ok(Location::GoogleDrive {
+            root: "/Satchel".into(),
+            refresh_token: doc.refresh_token,
+            client_id: doc.client_id,
+            client_secret: String::new(),
+        });
+    }
+    Ok(Location::GoogleDriveSession {
+        access_token: credential.to_owned(),
+    })
+}
+
 /// One folder of the repository as the phone shows it.
 struct View {
     /// `None` is the repository's first folder.
@@ -368,11 +406,16 @@ fn views(location: &Location, password: &str) -> Result<Vec<View>, CatalogFailur
         (left.id.is_some(), left.name.clone()).cmp(&(right.id.is_some(), right.name.clone()))
     });
     if listed.len() <= 1 {
-        let lane = listed.into_iter().next().and_then(|folder| folder.id);
+        let folder = listed.into_iter().next();
+        let name = folder
+            .as_ref()
+            .and_then(|f| f.name.clone())
+            .unwrap_or_else(|| "Satchel".into());
+        let lane = folder.and_then(|folder| folder.id);
         return Ok(vec![View {
             lane,
             label: String::new(),
-            name: String::new(),
+            name,
         }]);
     }
     let mut views: Vec<View> = Vec::new();
@@ -458,7 +501,7 @@ fn catalog_grant(spec_path: &Path) -> Result<String, CatalogFailure> {
             entries.push(row);
         }
     }
-    rows_json(&entries)
+    folder_rows_json(&entries, &views)
 }
 
 fn mark_grant(
@@ -503,8 +546,12 @@ fn folder_grant(
     let spec = read_grant(spec_path)?;
     let location = open_grant(&spec)?;
     let device = DeviceId::parse(&spec.device_id).map_err(|_| CatalogFailure)?;
-    let mut client = Client::open(device.clone(), &spec.work, &spec.device_key_password)
-        .map_err(|_| CatalogFailure)?;
+    let folders = views(&location, &spec.device_key_password)?;
+    let selected = folders
+        .iter()
+        .find(|view| view.lane.as_deref().unwrap_or("") == spec.mirror_lane)
+        .ok_or(CatalogFailure)?;
+    let mut client = lane_client(&spec, device.clone(), selected)?;
     if !name.is_empty() || !os.is_empty() {
         client.introduce(name, os).map_err(|_| CatalogFailure)?;
     }
@@ -513,9 +560,24 @@ fn folder_grant(
         client.announce_wake(announce.clone());
     }
     if let Some((path, follow)) = mark {
-        client
-            .follow(path, parse_follow(follow)?)
-            .map_err(|_| CatalogFailure)?;
+        let (folder, relative_path) = split_path(&folders, path)?;
+        let follow = parse_follow(follow)?;
+        if folder.lane != selected.lane {
+            // Other folders remain in their private work copies.
+            let mut other = lane_client(&spec, device.clone(), folder)?;
+            if !name.is_empty() || !os.is_empty() {
+                other.introduce(name, os).map_err(|_| CatalogFailure)?;
+            }
+            other
+                .follow(relative_path, follow)
+                .map_err(|_| CatalogFailure)?;
+            let outcome = other.sync(&location).map_err(|_| CatalogFailure)?;
+            wake::after_sync(&device, announce.as_ref(), &outcome);
+        } else {
+            client
+                .follow(relative_path, follow)
+                .map_err(|_| CatalogFailure)?;
+        }
     }
     match satchel_core::sync_mirrored(&mut client, &location, tree, manifest) {
         Ok(report) => {
@@ -1074,6 +1136,54 @@ pub extern "system" fn Java_io_github_lucaswilliameufrasio_satchel_catalog_Nativ
     unowned
         .with_env(|env| -> Result<jstring, CatalogFailure> {
             Ok(env.new_string(maker::last_failure())?.into_raw())
+        })
+        .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
+}
+
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_lucaswilliameufrasio_satchel_catalog_NativeCatalog_manageDevices<
+    'local,
+>(
+    mut unowned: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    grant: JString<'local>,
+    remove: JString<'local>,
+) -> jstring {
+    unowned
+        .with_env(|env| -> Result<jstring, CatalogFailure> {
+            let rows = maker::manage_devices(
+                &text_arg(env, &grant, false)?,
+                &text_arg(env, &remove, true)?,
+            )?;
+            Ok(env.new_string(rows)?.into_raw())
+        })
+        .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
+}
+
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_lucaswilliameufrasio_satchel_catalog_NativeCatalog_authorizePhone<
+    'local,
+>(
+    mut unowned: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    grant: JString<'local>,
+    recovery: JString<'local>,
+    key: JString<'local>,
+    secret: JString<'local>,
+    cloudflare: JString<'local>,
+) -> jstring {
+    unowned
+        .with_env(|env| -> Result<jstring, CatalogFailure> {
+            let promoted = maker::authorize_phone(
+                &text_arg(env, &grant, false)?,
+                &text_arg(env, &recovery, false)?,
+                &text_arg(env, &key, true)?,
+                &text_arg(env, &secret, true)?,
+                &text_arg(env, &cloudflare, true)?,
+            )?;
+            Ok(env.new_string(promoted)?.into_raw())
         })
         .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
@@ -1731,7 +1841,22 @@ mod tests {
             PAYLOAD.as_bytes()
         );
         assert!(super::read_grant_bytes(&grant_path, "Fotos/notes/kept.txt").is_err());
-        mark_grant(&grant_path, "Fotos/praia.jpg", "once", "", "").expect("mark photo");
+        let picked = root.0.join("picked");
+        fs::create_dir_all(&picked).expect("phone folder");
+        let mut tree = satchel_core::DirectoryTree::new(&picked);
+        super::folder_grant(
+            &grant_path,
+            &mut tree,
+            &root.0.join("manifest"),
+            Some(("Fotos/praia.jpg", "once")),
+            "",
+            "",
+        )
+        .expect("mark with a picked phone folder");
+        assert!(
+            !picked.join("Fotos/praia.jpg").exists(),
+            "the picked folder belongs to the first lane"
+        );
         let photo_work = std::path::PathBuf::from(format!("{}-f0705", work.display()));
         assert_eq!(
             fs::read(photo_work.join("praia.jpg")).expect("work"),
@@ -1748,6 +1873,23 @@ mod tests {
         )
         .expect("fetch photo");
         assert_eq!(fs::read(&fetched).expect("fetched"), b"photo bytes");
+        let mut selected = body.clone();
+        selected["mirror_lane"] = "f0705".into();
+        let photo_folder = root.0.join("picked-photos");
+        fs::create_dir_all(&photo_folder).expect("folder");
+        fs::write(photo_folder.join("camera.jpg"), b"new photo").expect("local photo");
+        super::folder_grant(
+            std::path::Path::new(&selected.to_string()),
+            &mut satchel_core::DirectoryTree::new(&photo_folder),
+            &root.0.join("photos.manifest"),
+            None,
+            "",
+            "",
+        )
+        .expect("mirror selected photos");
+        let updated = catalog_grant(&grant_path).expect("updated folders");
+        assert!(updated.contains("\"Fotos/camera.jpg\""));
+        assert!(!updated.contains("\"Satchel/camera.jpg\""));
         let rejected = root.0.join("rejected.json");
         fs::write(
             &rejected,

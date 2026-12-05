@@ -69,9 +69,9 @@ final class ProductSurfaceTests: XCTestCase {
         assertProductSurface(catalog)
         let joined = catalog.labels.joined(separator: "\n")
         proof("en catalog \(catalog.labels.joined(separator: " | "))")
-        XCTAssertTrue(joined.contains("Catalog"))
-        XCTAssertTrue(joined.contains("Join on this device"))
-        XCTAssertTrue(joined.contains("Scan the QR shown on the desktop, or enter the invite."))
+        XCTAssertTrue(joined.contains("Files"))
+        XCTAssertTrue(joined.contains("Connect to my files"))
+        XCTAssertTrue(joined.contains("Scan the QR code from your connected device, or enter its invite."))
         XCTAssertTrue(joined.contains("13 B · \(when)"))
         XCTAssertTrue(joined.contains("1 device"))
         XCTAssertFalse(joined.contains("1 devices"))
@@ -79,7 +79,7 @@ final class ProductSurfaceTests: XCTestCase {
         XCTAssertTrue(joined.contains("Folder · \(when)"))
         XCTAssertTrue(joined.contains("No devices"))
         XCTAssertFalse(joined.contains("aparelho"))
-        XCTAssertFalse(joined.contains("Catálogo"))
+        XCTAssertFalse(joined.contains("Arquivos"))
 
         let empty = render(CatalogList(rows: [], canPair: false, zone: minus3, onPair: {}, onOpen: { _ in }))
         XCTAssertTrue(
@@ -121,7 +121,7 @@ final class ProductSurfaceTests: XCTestCase {
 
         let failed = render(
             StatusPage(
-                title: String(localized: "Catalog", bundle: .copy, locale: .copy),
+                title: String(localized: "Files", bundle: .copy, locale: .copy),
                 message: String(
                     localized: "Couldn't open the catalog. Check the network and try again.",
                     bundle: .copy,
@@ -147,7 +147,7 @@ final class ProductSurfaceTests: XCTestCase {
         )
         assertProductSurface(entry)
         let entryText = entry.labels.joined(separator: "\n")
-        XCTAssertTrue(entryText.contains("The desktop shows the QR. The recovery password is not part of the invite."))
+        XCTAssertTrue(entryText.contains("On your connected device, choose Add device. Scan its QR code here."))
         XCTAssertTrue(entryText.contains("Couldn't join. Check the code and that the other device still shows the invite."))
         XCTAssertTrue(entryText.contains("Scan QR"))
         XCTAssertTrue(entry.labels.contains("Join"))
@@ -225,9 +225,9 @@ final class ProductSurfaceTests: XCTestCase {
         assertProductSurface(catalog)
         XCTAssertTrue(catalog.identifiers.contains(ProductSurface.mark))
         let joined = catalog.labels.joined(separator: "\n")
-        XCTAssertTrue(joined.contains("Catálogo"))
-        XCTAssertTrue(joined.contains("Entrar neste aparelho"))
-        XCTAssertTrue(joined.contains("Ler o QR mostrado no desktop, ou informar o convite."))
+        XCTAssertTrue(joined.contains("Arquivos"))
+        XCTAssertTrue(joined.contains("Conectar aos meus arquivos"))
+        XCTAssertTrue(joined.contains("Leia o QR do aparelho já conectado ou informe o convite."))
         XCTAssertTrue(joined.contains("kept.txt"))
         XCTAssertTrue(joined.contains("13 B · \(when)"))
         XCTAssertTrue(joined.contains("1 aparelho"))
@@ -249,7 +249,7 @@ final class ProductSurfaceTests: XCTestCase {
 
         let loading = render(
             StatusPage(
-                title: String(localized: "Catalog", bundle: .copy, locale: .copy),
+                title: String(localized: "Files", bundle: .copy, locale: .copy),
                 message: String(localized: "Reading the catalog…", bundle: .copy, locale: .copy)
             )
         )
@@ -257,7 +257,7 @@ final class ProductSurfaceTests: XCTestCase {
         XCTAssertTrue(loading.labels.joined(separator: "\n").contains("Lendo o catálogo…"))
         let failed = render(
             StatusPage(
-                title: String(localized: "Catalog", bundle: .copy, locale: .copy),
+                title: String(localized: "Files", bundle: .copy, locale: .copy),
                 message: String(
                     localized: "Couldn't open the catalog. Check the network and try again.",
                     bundle: .copy,
@@ -357,9 +357,9 @@ final class ProductSurfaceTests: XCTestCase {
         assertProductSurface(entry)
         XCTAssertFalse(submitted)
         let entryText = entry.labels.joined(separator: "\n")
-        XCTAssertTrue(entryText.contains("Entrar neste aparelho"))
+        XCTAssertTrue(entryText.contains("Conectar aos meus arquivos"))
         XCTAssertTrue(
-            entryText.contains("O desktop mostra o QR. A senha de recuperação não faz parte do convite.")
+            entryText.contains("No aparelho já conectado, escolha Adicionar aparelho. Leia aqui o QR que ele mostrar.")
         )
         XCTAssertTrue(entryText.contains("Não foi possível entrar. Confira o código e se o outro aparelho ainda mostra o convite."))
         XCTAssertTrue(entryText.contains("Ler QR"))
@@ -582,13 +582,7 @@ final class ProductSurfaceTests: XCTestCase {
     private func firstIndexes(of needles: [String], in labels: [String]) -> [Bool] {
         var previous = -1
         for needle in needles {
-            var found: Int?
-            for (index, label) in labels.enumerated() {
-                if label == needle || label.hasPrefix(needle) {
-                    found = index
-                    break
-                }
-            }
+            let found = labels.firstIndex(of: needle) ?? labels.firstIndex { $0.hasPrefix(needle) }
             guard let found, found > previous else {
                 return [false]
             }

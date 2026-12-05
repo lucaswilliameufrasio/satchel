@@ -35,33 +35,50 @@ enum GrantVault {
 
     static func read(_ account: String = main) -> String? {
         var query = match(account)
+        if let group = sharedGroup {
+            query[kSecAttrAccessGroup as String] = group
+        }
         query[kSecReturnData as String] = true
         query[kSecReturnAttributes as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var found: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess,
+        var status = SecItemCopyMatching(query as CFDictionary, &found)
+        if status == errSecItemNotFound, sharedGroup != nil {
+            query.removeValue(forKey: kSecAttrAccessGroup as String)
+            status = SecItemCopyMatching(query as CFDictionary, &found)
+        }
+        guard status == errSecSuccess,
               let attributes = found as? [String: Any],
               let data = attributes[kSecValueData as String] as? Data,
               let text = String(data: data, encoding: .utf8)
         else {
             return nil
         }
-        if let group = sharedGroup, attributes[kSecAttrAccessGroup as String] as? String != group {
-            write(text, account)
+        if let group = sharedGroup, let oldGroup = attributes[kSecAttrAccessGroup as String] as? String,
+           group != oldGroup, write(text, account) {
+            var legacy = match(account)
+            legacy[kSecAttrAccessGroup as String] = oldGroup
+            SecItemDelete(legacy as CFDictionary)
         }
         return text
     }
 
     @discardableResult
     static func write(_ text: String, _ account: String = main) -> Bool {
-        SecItemDelete(match(account) as CFDictionary)
-        var item = match(account)
-        item[kSecValueData as String] = Data(text.utf8)
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        var query = match(account)
         if let group = sharedGroup {
-            item[kSecAttrAccessGroup as String] = group
+            query[kSecAttrAccessGroup as String] = group
         }
-        return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+        let changes: [String: Any] = [
+            kSecValueData as String: Data(text.utf8),
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+        ]
+        let item = query.merging(changes) { _, value in value }
+        let status = SecItemAdd(item as CFDictionary, nil)
+        if status == errSecDuplicateItem {
+            return SecItemUpdate(query as CFDictionary, changes as CFDictionary) == errSecSuccess
+        }
+        return status == errSecSuccess
     }
 
     static func clear(_ account: String = main) {

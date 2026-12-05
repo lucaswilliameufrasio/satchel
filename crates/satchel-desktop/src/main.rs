@@ -22,6 +22,20 @@ use ksni::blocking::TrayMethods;
 use ksni::menu::{MenuItem, StandardItem};
 
 fn main() -> ExitCode {
+    #[cfg(debug_assertions)]
+    {
+        let mut args = std::env::args_os().skip(1);
+        if args.next().as_deref() == Some(std::ffi::OsStr::new("dev")) {
+            match satchel_desktop::dev::command(args) {
+                Ok(true) => {}
+                Ok(false) => return ExitCode::SUCCESS,
+                Err(message) => {
+                    eprintln!("satchel dev: {message}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+    }
     if !display_available() {
         eprintln!("satchel-desktop: no display, tray not started");
         return ExitCode::from(2);

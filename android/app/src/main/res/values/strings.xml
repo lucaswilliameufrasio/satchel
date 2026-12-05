@@ -4,6 +4,31 @@
   Portuguese locale gets it. The app follows the system language.
 -->
 <resources>
+    <string name="restore_vault_failed">This device could not save its access key. Your recovery password still works. Unlock the device and try again.</string>
+    <string name="drive_already_exists">This account already has encrypted files. Go back and choose Recover existing files.</string>
+    <string name="drive_missing">No Satchel files were found in this Google account. Check the account you selected.</string>
+    <string name="choose_remote_folder">Which folder should sync here?</string>
+    <string name="google_not_connected">Google sign-in did not finish. Try again with the account that owns the files.</string>
+    <string name="google_drive">Google Drive</string>
+    <string name="google_drive_note">Each device connects to the same Google account. To connect another device, choose Recover existing files there and enter your recovery password.</string>
+    <string name="offline_files">Available offline</string>
+    <string name="offline_explanation">These copies are on this device. Select a file to save a copy without connecting to storage.</string>
+    <string name="offline_empty">No downloaded files yet.</string>
+    <string name="offline_saved">Copy saved.</string>
+    <string name="offline_copy_failed">Could not save this copy. Check that the file is still available.</string>
+    <string name="paired_keys">Paired device keys</string>
+    <string name="no_paired_keys">No other device keys.</string>
+    <string name="access_retry">Could not verify access. Try again</string>
+    <string name="remove_named">Remove access: %1$s</string>
+    <string name="remove_access">Remove access</string>
+    <string name="remove_effect">This removes its repository key and any individual storage key Satchel can manage. Downloaded files remain. Shared credentials and recovery passwords must be changed separately.</string>
+    <string name="restore_existing">Recover existing files</string>
+    <string name="devices_title">Devices</string>
+    <string name="verify_owner">To add devices from this phone, verify ownership with the recovery password and the maintenance key for the storage below. The first device can be offline.</string>
+    <string name="required_cloudflare_token">Cloudflare API token for issuing device keys</string>
+    <string name="verify_button">Authorize this phone</string>
+    <string name="verify_failed">Could not verify ownership. Check the recovery password, storage credentials and connection.</string>
+    <string name="invite_start_failed">Could not open an invite. Check that this device is connected to the same network as the new one.</string>
     <string name="app_name" translatable="false">Satchel</string>
 
     <!-- How dates are written. format_locale is a BCP 47 tag for month names. -->
@@ -11,7 +36,7 @@
     <string name="format_locale">en</string>
 
     <!-- Catalog -->
-    <string name="catalog_title">Catalog</string>
+    <string name="catalog_title">Files</string>
     <string name="catalog_loading">Reading the catalog…</string>
     <string name="catalog_open_failed">Couldn\'t open the catalog. Check the network and try again.</string>
     <string name="catalog_empty">No files yet. What this or another device sends shows up here.</string>
@@ -47,9 +72,9 @@
     <string name="devices_none_keep">No device keeps a copy.</string>
 
     <!-- Joining -->
-    <string name="entry_title">Join on this device</string>
-    <string name="entry_note">The desktop shows the QR. The recovery password is not part of the invite.</string>
-    <string name="pair_support">Scan the QR shown on the desktop, or enter the invite.</string>
+    <string name="entry_title">Connect to my files</string>
+    <string name="entry_note">On your connected device, choose Add device. Scan its QR code here.</string>
+    <string name="pair_support">Scan the QR code from your connected device, or enter its invite.</string>
     <string name="field_address">Address</string>
     <string name="field_code">Code</string>
     <string name="field_fingerprint">Fingerprint</string>
@@ -99,8 +124,8 @@
     </plurals>
 
     <!-- Creating a repository -->
-    <string name="create_title">Create repository</string>
-    <string name="create_note">This device keeps the recovery password and the maintenance credential. The other device joins with a code and does not type the account again.</string>
+    <string name="create_title">Start syncing</string>
+    <string name="create_note">Choose where to keep your first encrypted copy. You can connect other devices afterwards.</string>
     <string name="create_folder_note">The folder stays only on this device. It has no object versioning.</string>
     <string name="create_object_note">The storage needs versioning turned on and no lifecycle rule that deletes objects. The device key is limited to deleting its own locks only if the storage applies a policy per key (AWS S3, MinIO, RustFS). On R2 and B2 that key can delete everything.</string>
     <string name="storage_folder">Folder</string>
@@ -132,7 +157,10 @@
     <string name="copy">Copy</string>
     <string name="saved_it">I saved it</string>
     <string name="recovery_change_title">Change recovery password</string>
-    <string name="recovery_change_only_here">Only this device, which created the repository, can change it.</string>
+    <string name="recovery_change_only_here">Keep the new password somewhere safe.</string>
+    <string name="invite_approved">Approved. On the other device, check that your files appear.</string>
+    <string name="invite_denied">Request denied. This invite is closed.</string>
+    <string name="invite_ended">The invite ended. Check the other device before starting a new invite.</string>
     <string name="recovery_change_note">Makes a new password and shows it once. The other devices keep opening with their own key. Anyone who kept the old key file, or reads old versions in a bucket with versioning, still opens with the old password: the data key does not change.</string>
     <string name="recovery_change_failed">Couldn\'t change it. The old password still works. Check the connection to the storage.</string>
     <string name="recovery_changed_note">The old password no longer opens the repository. Keep this one in the password manager.</string>
@@ -140,9 +168,9 @@
     <string name="changing">Changing…</string>
 
     <!-- Invite -->
-    <string name="show_invite">Show invite</string>
+    <string name="show_invite">Add device</string>
     <string name="invite_title">Invite</string>
-    <string name="invite_waiting">Waiting for the other device to type the code.</string>
+    <string name="invite_waiting">On the new device, choose Connect to my files. Scan this QR code or use the details below.</string>
     <string name="invite_note">The recovery password is not in the invite.</string>
     <string name="invite_qr_description">Invite QR</string>
     <string name="invite_code">Code %1$s</string>

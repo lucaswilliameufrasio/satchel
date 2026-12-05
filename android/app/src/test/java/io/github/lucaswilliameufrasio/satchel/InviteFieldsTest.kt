@@ -31,13 +31,13 @@ class InviteFieldsTest {
     fun entryFieldsStayInOrderAndTheQrDoesNotSubmit() {
         val pt = XmlWords("values-pt")
         val en = XmlWords("values")
-        assertEquals("Entrar neste aparelho", pt.text(R.string.entry_title))
+        assertEquals("Conectar aos meus arquivos", pt.text(R.string.entry_title))
         assertEquals(listOf("Endereço", "Código", "Impressão digital", "Apelido"), ENTRY_FIELDS.map { pt.text(it) })
         assertEquals(
-            "O desktop mostra o QR. A senha de recuperação não faz parte do convite.",
+            "No aparelho já conectado, escolha Adicionar aparelho. Leia aqui o QR que ele mostrar.",
             pt.text(R.string.entry_note),
         )
-        assertEquals("Join on this device", en.text(R.string.entry_title))
+        assertEquals("Connect to my files", en.text(R.string.entry_title))
         assertEquals(listOf("Address", "Code", "Fingerprint", "Nickname"), ENTRY_FIELDS.map { en.text(it) })
         assertEquals(
             "Couldn't join. Check the code and that the other device still shows the invite.",

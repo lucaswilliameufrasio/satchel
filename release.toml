@@ -1,0 +1,46 @@
+schema_version = 2
+
+[project]
+type = "native"
+
+[app]
+name = "Satchel"
+
+[android]
+package_name = "io.github.lucaswilliameufrasio.satchel"
+
+[ios]
+bundle_id = "io.github.lucaswilliameufrasio.satchel"
+project = "ios/Satchel.xcodeproj"
+scheme = "Satchel"
+signing = "automatic"
+
+[prepare]
+android = ["bash scripts/build-android-ffi.sh"]
+
+# First Play upload: build a signed bundle and upload it manually in the console.
+[environments.play-bootstrap]
+destinations = ["artifacts"]
+defines = { ORG_GRADLE_PROJECT_satchelGoogleDrive = "true" }
+
+[environments.play-internal]
+destinations = ["play"]
+defines = { ORG_GRADLE_PROJECT_satchelGoogleDrive = "true" }
+
+[environments.play-internal.play]
+track = "internal"
+
+[environments.testflight]
+destinations = ["testflight"]
+
+# Create a draft to review in Play Console before rolling out.
+[environments.play-production]
+destinations = ["play"]
+defines = { ORG_GRADLE_PROJECT_satchelGoogleDrive = "true" }
+
+[environments.play-production.play]
+track = "production"
+release_status = "draft"
+
+[environments.app-store]
+destinations = ["app-store"]

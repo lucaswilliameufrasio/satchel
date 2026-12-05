@@ -1,10 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Brazilian Portuguese. values-pt so every Portuguese locale gets this copy. -->
 <resources>
+    <string name="restore_vault_failed">Este aparelho não conseguiu guardar a chave de acesso. Sua senha de recuperação continua válida. Desbloqueie o aparelho e tente novamente.</string>
+    <string name="drive_already_exists">Esta conta já tem arquivos cifrados. Volte e escolha Recuperar arquivos existentes.</string>
+    <string name="drive_missing">Não encontramos arquivos do Satchel nesta conta Google. Confira a conta escolhida.</string>
+    <string name="choose_remote_folder">Qual pasta deve sincronizar aqui?</string>
+    <string name="google_not_connected">O login Google não terminou. Tente novamente com a conta que guarda os arquivos.</string>
+    <string name="google_drive">Google Drive</string>
+    <string name="google_drive_note">Cada aparelho conecta à mesma conta Google. Para conectar outro aparelho, escolha Recuperar arquivos existentes nele e informe a senha de recuperação.</string>
+    <string name="offline_files">Disponíveis offline</string>
+    <string name="offline_explanation">Estas cópias estão neste aparelho. Selecione um arquivo para salvar uma cópia sem conectar ao armazenamento.</string>
+    <string name="offline_empty">Nenhum arquivo baixado ainda.</string>
+    <string name="offline_saved">Cópia salva.</string>
+    <string name="offline_copy_failed">Não foi possível salvar a cópia. Confira se o arquivo continua disponível.</string>
+    <string name="paired_keys">Chaves dos aparelhos pareados</string>
+    <string name="no_paired_keys">Nenhum outro aparelho tem uma chave individual.</string>
+    <string name="access_retry">Não foi possível verificar o acesso. Tentar novamente</string>
+    <string name="remove_named">Remover acesso: %1$s</string>
+    <string name="remove_access">Remover acesso</string>
+    <string name="remove_effect">Remove a chave do repositório e a chave individual do armazenamento que o Satchel puder gerenciar. Arquivos baixados permanecem. Credenciais compartilhadas e senhas de recuperação precisam ser trocadas separadamente.</string>
+    <string name="restore_existing">Recuperar arquivos existentes</string>
+    <string name="devices_title">Aparelhos</string>
+    <string name="verify_owner">Para adicionar aparelhos por este celular, confirme a senha de recuperação e a chave de manutenção do armazenamento abaixo. O primeiro aparelho pode estar desligado.</string>
+    <string name="required_cloudflare_token">Token da API da Cloudflare para emitir chaves de aparelhos</string>
+    <string name="verify_button">Autorizar este celular</string>
+    <string name="verify_failed">Não foi possível confirmar. Confira a senha de recuperação, as credenciais do armazenamento e a conexão.</string>
+    <string name="invite_start_failed">Não foi possível abrir um convite. Confira se os dois aparelhos estão na mesma rede.</string>
     <string name="clock_pattern">dd/MM/yyyy HH:mm</string>
     <string name="format_locale">pt-BR</string>
 
-    <string name="catalog_title">Catálogo</string>
+    <string name="catalog_title">Arquivos</string>
     <string name="catalog_loading">Lendo o catálogo…</string>
     <string name="catalog_open_failed">Não foi possível abrir o catálogo. Confira a rede e tente de novo.</string>
     <string name="catalog_empty">Nenhum arquivo ainda. O que este ou outro aparelho enviar aparece aqui.</string>
@@ -38,9 +63,9 @@
     <string name="card_last_sent">Último envio %1$s</string>
     <string name="devices_none_keep">Nenhum aparelho mantém cópia.</string>
 
-    <string name="entry_title">Entrar neste aparelho</string>
-    <string name="entry_note">O desktop mostra o QR. A senha de recuperação não faz parte do convite.</string>
-    <string name="pair_support">Ler o QR mostrado no desktop, ou informar o convite.</string>
+    <string name="entry_title">Conectar aos meus arquivos</string>
+    <string name="entry_note">No aparelho já conectado, escolha Adicionar aparelho. Leia aqui o QR que ele mostrar.</string>
+    <string name="pair_support">Leia o QR do aparelho já conectado ou informe o convite.</string>
     <string name="field_address">Endereço</string>
     <string name="field_code">Código</string>
     <string name="field_fingerprint">Impressão digital</string>
@@ -91,8 +116,8 @@
         <item quantity="other">%d conflitos guardados no catálogo</item>
     </plurals>
 
-    <string name="create_title">Criar repositório</string>
-    <string name="create_note">Este aparelho passa a guardar a senha de recuperação e a credencial de manutenção. O outro aparelho entra com um código e não digita a conta de novo.</string>
+    <string name="create_title">Começar a sincronizar</string>
+    <string name="create_note">Escolha onde guardar sua primeira cópia cifrada. Depois você pode conectar outros aparelhos.</string>
     <string name="create_folder_note">A pasta fica só neste aparelho. Ela não tem versionamento de objeto.</string>
     <string name="create_object_note">O armazenamento precisa ter versionamento ligado e nenhum ciclo de vida que apague objeto. A chave dos aparelhos só fica limitada a apagar os próprios locks se o armazenamento aplicar política por chave (S3 da AWS, MinIO, RustFS). No R2 e no B2 essa chave pode apagar tudo.</string>
     <string name="storage_folder">Pasta</string>
@@ -120,16 +145,19 @@
     <string name="copy">Copiar</string>
     <string name="saved_it">Guardei</string>
     <string name="recovery_change_title">Trocar senha de recuperação</string>
-    <string name="recovery_change_only_here">Só este aparelho, que criou o repositório, pode trocar.</string>
+    <string name="recovery_change_only_here">Guarde a nova senha em um lugar seguro.</string>
+    <string name="invite_approved">Aprovado. No outro aparelho, confira se os seus arquivos aparecem.</string>
+    <string name="invite_denied">Solicitação negada. Este convite foi encerrado.</string>
+    <string name="invite_ended">O convite terminou. Confira o outro aparelho antes de abrir um novo convite.</string>
     <string name="recovery_change_note">Gera uma senha nova e a mostra uma vez. Os outros aparelhos continuam abrindo com a chave deles. Quem guardou o arquivo de chave antigo, ou lê versões antigas num bucket com versionamento, ainda abre com a senha velha: a chave dos dados não muda.</string>
     <string name="recovery_change_failed">Não foi possível trocar. A senha antiga continua valendo. Confira a conexão com o armazenamento.</string>
     <string name="recovery_changed_note">A senha antiga não abre mais o repositório. Guarde esta no gerenciador de senhas.</string>
     <string name="change_now">Trocar agora</string>
     <string name="changing">Trocando…</string>
 
-    <string name="show_invite">Mostrar convite</string>
+    <string name="show_invite">Adicionar aparelho</string>
     <string name="invite_title">Convite</string>
-    <string name="invite_waiting">Esperando o outro aparelho digitar o código.</string>
+    <string name="invite_waiting">No aparelho novo, escolha Conectar aos meus arquivos. Leia este QR ou use os dados abaixo.</string>
     <string name="invite_note">A senha de recuperação não vai no convite.</string>
     <string name="invite_qr_description">QR do convite</string>
     <string name="invite_code">Código %1$s</string>

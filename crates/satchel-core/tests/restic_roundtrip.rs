@@ -60,7 +60,7 @@ fn assert_key_file_identity(repository: &std::path::Path, device_id: &str) {
         let text = fs::read_to_string(entry.path()).expect("key json");
         let value: serde_json::Value = serde_json::from_str(&text).expect("parse key");
         assert_eq!(value["hostname"].as_str(), Some(device_id));
-        assert_eq!(value["username"].as_str(), Some(device_id));
+        assert_eq!(value["username"].as_str(), Some("satchel-recovery"));
         seen += 1;
     }
     assert_eq!(seen, 1);

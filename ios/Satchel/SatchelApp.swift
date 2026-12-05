@@ -1,4 +1,5 @@
 import AVFoundation
+import QuickLook
 import SwiftUI
 
 @main
@@ -26,12 +27,24 @@ struct SatchelApp: App {
 struct PhoneView: View {
     @ObservedObject var model: PhoneModel
     @State private var pickingFolder = false
+    @State private var choosingLane = false
+    @State private var selectedLane = ""
+
+    private var laneRows: [CatalogRow] {
+        if case .ready(let rows, _) = model.screen { return rows.filter { $0.folderId != nil } }
+        return []
+    }
+    @State private var showingDownloads = false
 
     var body: some View {
         screenView
+            .confirmationDialog(String(localized: "Which folder should sync here?", bundle: .copy, locale: .copy), isPresented: $choosingLane, titleVisibility: .visible) {
+                ForEach(laneRows) { row in Button(row.path) { selectedLane = row.folderId ?? ""; pickingFolder = true } }
+            }
+            .sheet(isPresented: $showingDownloads) { OfflineFiles(work: model.workURL) }
             .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
                 if case .success(let url) = result {
-                    model.chooseFolder(url)
+                    model.chooseFolder(url, lane: selectedLane)
                 }
             }
     }
@@ -39,13 +52,21 @@ struct PhoneView: View {
     @ViewBuilder
     private var screenView: some View {
         switch model.screen {
+        case .authorizing:
+            AuthorizePhonePage(onBack: { model.openCatalog() }, onDone: { if model.usesDrive { model.openCatalog() } else { model.showInvite() } })
+        case .inviteFailed:
+            StatusPage(title: String(localized: "Devices", bundle: .copy, locale: .copy), message: String(localized: "Could not open an invite. Check the network and try again.", bundle: .copy, locale: .copy), retry: { model.openCatalog() })
+        case .inviteResult(let message):
+            ProductScreen(title: String(localized: "Devices", bundle: .copy, locale: .copy), backLabel: String(localized: "Files", bundle: .copy, locale: .copy), onBack: { model.openCatalog() }) {
+                Text(message)
+            }
         case .loading:
-            StatusPage(title: String(localized: "Catalog", bundle: .copy, locale: .copy), message: String(localized: "Reading the catalog…", bundle: .copy, locale: .copy))
+            StatusPage(title: String(localized: "Files", bundle: .copy, locale: .copy), message: String(localized: "Reading the catalog…", bundle: .copy, locale: .copy), downloads: model.canPair ? nil : { showingDownloads = true })
         case .failed:
             StatusPage(
-                title: String(localized: "Catalog", bundle: .copy, locale: .copy),
+                title: String(localized: "Files", bundle: .copy, locale: .copy),
                 message: String(localized: "Couldn't open the catalog. Check the network and try again.", bundle: .copy, locale: .copy),
-                retry: { model.openCatalog() }
+                retry: { model.openCatalog() }, downloads: model.canPair ? nil : { showingDownloads = true }
             )
         case .ready(let rows, _):
             CatalogList(
@@ -54,13 +75,18 @@ struct PhoneView: View {
                 zone: .current,
                 canCreate: model.canPair,
                 onCreate: { model.showCreate() },
+                onRestore: { model.showRestore() },
+                onDownloads: { showingDownloads = true },
                 canInvite: model.canInvite,
+                usesDrive: model.usesDrive,
                 onInvite: { model.showInvite() },
                 onChangeRecovery: { model.showRecoveryChange() },
                 folder: model.canPair
                     ? nil
                     : FolderCardState(name: model.folderName, status: model.folderStatus, busy: model.folderBusy),
-                onChooseFolder: { pickingFolder = true },
+                onChooseFolder: {
+                    if laneRows.isEmpty { selectedLane = ""; pickingFolder = true } else { choosingLane = true }
+                },
                 onSyncFolder: { model.syncFolder() },
                 onPair: {
                     model.showPairing()
@@ -169,6 +195,7 @@ struct StatusPage: View {
     let message: String
     /// Shown as Tentar de novo under a failure. A wait has none.
     var retry: (() -> Void)?
+    var downloads: (() -> Void)?
 
     var body: some View {
         ProductScreen(title: title) {
@@ -184,6 +211,9 @@ struct StatusPage: View {
                 if let retry {
                     WideButton(title: String(localized: "Try again", bundle: .copy, locale: .copy), id: "status-retry", action: retry)
                 }
+                if let downloads {
+                    Button(String(localized: "Available offline", bundle: .copy, locale: .copy), action: downloads)
+                }
             }
             .frame(maxWidth: .infinity, minHeight: 280)
         }
@@ -191,12 +221,16 @@ struct StatusPage: View {
 }
 
 struct CatalogList: View {
+    @State private var managing = false
     let rows: [CatalogRow]
     let canPair: Bool
     var zone: TimeZone = .current
     var canCreate: Bool = false
     var onCreate: () -> Void = {}
+    var onRestore: () -> Void = {}
+    var onDownloads: () -> Void = {}
     var canInvite: Bool = false
+    var usesDrive: Bool = false
     var onInvite: () -> Void = {}
     var onChangeRecovery: () -> Void = {}
     var folder: FolderCardState?
@@ -206,28 +240,38 @@ struct CatalogList: View {
     let onOpen: (String) -> Void
 
     var body: some View {
-        ProductScreen(title: String(localized: "Catalog", bundle: .copy, locale: .copy)) {
+        if managing {
+            ProductScreen(title: String(localized: "Devices", bundle: .copy, locale: .copy), backLabel: String(localized: "Files", bundle: .copy, locale: .copy), onBack: { managing = false }) {
+                if usesDrive {
+                    Text(String(localized: "On the new device, choose Recover existing files, select Google Drive and use the same Google account.", bundle: .copy, locale: .copy))
+                    if !canInvite { Button(String(localized: "Authorize this phone", bundle: .copy, locale: .copy), action: onInvite) }
+                } else { actionCard(String(localized: "Add device", bundle: .copy, locale: .copy),
+                    String(localized: "Connect another phone or computer to your files.", bundle: .copy, locale: .copy),
+                    id: "show-invite", action: onInvite) }
+                if canInvite {
+                    DeviceAccessList()
+                    actionCard(String(localized: "Change recovery password", bundle: .copy, locale: .copy),
+                        String(localized: "Keep the new password somewhere safe.", bundle: .copy, locale: .copy),
+                        id: "change-recovery", action: onChangeRecovery)
+                }
+            }
+        } else {
+        ProductScreen(title: String(localized: "Files", bundle: .copy, locale: .copy)) {
             if canCreate {
                 actionCard(
-                    String(localized: "Create repository", bundle: .copy, locale: .copy),
-                    String(localized: "This device keeps the recovery password. The other one joins with a code.", bundle: .copy, locale: .copy),
+                    String(localized: "Start syncing", bundle: .copy, locale: .copy),
+                    String(localized: "Choose where to keep your first encrypted copy. You can connect other devices afterwards.", bundle: .copy, locale: .copy),
                     id: "create-repository",
                     action: onCreate
                 )
+                Button(String(localized: "Recover existing files", bundle: .copy, locale: .copy), action: onRestore)
+                    .accessibilityIdentifier("recover-existing")
             }
-            if canInvite {
-                actionCard(
-                    String(localized: "Show invite", bundle: .copy, locale: .copy),
-                    String(localized: "The recovery password is not in the invite.", bundle: .copy, locale: .copy),
-                    id: "show-invite",
-                    action: onInvite
-                )
-                actionCard(
-                    String(localized: "Change recovery password", bundle: .copy, locale: .copy),
-                    String(localized: "Only this device, which created the repository, can change it.", bundle: .copy, locale: .copy),
-                    id: "change-recovery",
-                    action: onChangeRecovery
-                )
+            if folder != nil || canInvite {
+                Button(String(localized: "Available offline", bundle: .copy, locale: .copy), action: onDownloads)
+                    .accessibilityIdentifier("offline-files")
+                Button(String(localized: "Devices", bundle: .copy, locale: .copy)) { managing = true }
+                    .accessibilityIdentifier("manage-devices")
             }
             if let folder {
                 if let name = folder.name {
@@ -255,10 +299,10 @@ struct CatalogList: View {
                     ProductCard {
                         HStack(alignment: .center, spacing: 12) {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(String(localized: "Join on this device", bundle: .copy, locale: .copy))
+                                Text(String(localized: "Connect to my files", bundle: .copy, locale: .copy))
                                     .font(.headline)
                                     .foregroundStyle(SatchelInk.ink)
-                                Text(String(localized: "Scan the QR shown on the desktop, or enter the invite.", bundle: .copy, locale: .copy))
+                                Text(String(localized: "Scan the QR code from your connected device, or enter its invite.", bundle: .copy, locale: .copy))
                                     .font(.subheadline)
                                     .foregroundStyle(SatchelInk.secondary)
                             }
@@ -293,6 +337,7 @@ struct CatalogList: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("catalog-row-\(row.path)")
             }
+        }
         }
     }
 }
@@ -382,7 +427,7 @@ struct FilePage: View {
     let onChoose: (String) -> Void
 
     var body: some View {
-        ProductScreen(title: path, backLabel: String(localized: "Catalog", bundle: .copy, locale: .copy), backDisabled: busy, onBack: onBack) {
+        ProductScreen(title: path, backLabel: String(localized: "Files", bundle: .copy, locale: .copy), backDisabled: busy, onBack: onBack) {
             if let row = listedRow(path, rows) {
                 ProductCard {
                     factLine(String(localized: "Size", bundle: .copy, locale: .copy), row.isDirectory ? String(localized: "Folder", bundle: .copy, locale: .copy) : byteCount(row.size))
@@ -557,12 +602,12 @@ struct PairForm: View {
 
     var body: some View {
         ProductScreen(
-            title: String(localized: "Join on this device", bundle: .copy, locale: .copy),
+            title: String(localized: "Connect to my files", bundle: .copy, locale: .copy),
             backLabel: String(localized: "Back", bundle: .copy, locale: .copy),
             backDisabled: busy,
             onBack: onBack
         ) {
-            Text(String(localized: "The desktop shows the QR. The recovery password is not part of the invite.", bundle: .copy, locale: .copy))
+            Text(String(localized: "On your connected device, choose Add device. Scan its QR code here.", bundle: .copy, locale: .copy))
                 .font(.subheadline)
                 .foregroundStyle(SatchelInk.secondary)
             Button(action: onScan) {
@@ -775,7 +820,7 @@ struct CreatePage: View {
 
     var body: some View {
         ProductScreen(
-            title: String(localized: "Create repository", bundle: .copy, locale: .copy),
+            title: draft.recoveryPassword == nil ? String(localized: "Start syncing", bundle: .copy, locale: .copy) : String(localized: "Recover existing files", bundle: .copy, locale: .copy),
             backLabel: String(localized: "Back", bundle: .copy, locale: .copy),
             backDisabled: draft.busy,
             onBack: onBack
@@ -785,6 +830,14 @@ struct CreatePage: View {
             )
             .font(.subheadline)
             .foregroundStyle(SatchelInk.secondary)
+            if draft.recoveryPassword != nil {
+                SecureField(String(localized: "Recovery password", bundle: .copy, locale: .copy), text: Binding(get: { draft.recoveryPassword ?? "" }, set: {
+                    var next = draft
+                    next.recoveryPassword = $0
+                    next.failed = false
+                    onChange(next)
+                })).textFieldStyle(.roundedBorder)
+            }
             HStack(spacing: 8) {
                 ForEach([("folder", String(localized: "Folder", bundle: .copy, locale: .copy)), ("s3", "S3"), ("r2", "R2"), ("b2", "B2")], id: \.0) { item in
                     Button {
@@ -807,7 +860,17 @@ struct CreatePage: View {
                     .accessibilityAddTraits(draft.storage == item.0 ? .isSelected : [])
                 }
             }
-            if draft.storage == "folder" {
+            if PhoneModel.googleAvailable {
+                Button("Google Drive") {
+                    var next = draft
+                    next.storage = "gdrive"
+                    next.failed = false
+                    onChange(next)
+                }.disabled(draft.busy)
+            }
+            if draft.storage == "gdrive" {
+                Text(String(localized: "On the new device, choose Recover existing files, select Google Drive and use the same Google account.", bundle: .copy, locale: .copy))
+            } else if draft.storage == "folder" {
                 Text(String(localized: "The folder stays on this device only. It has no object versioning.", bundle: .copy, locale: .copy))
                     .font(.subheadline)
                     .foregroundStyle(SatchelInk.secondary)
@@ -824,8 +887,10 @@ struct CreatePage: View {
                     ProductField(title: String(localized: "Prefix (can be empty)", bundle: .copy, locale: .copy), text: bind(\.prefix), suppressesAutocorrection: true)
                     ProductField(title: String(localized: "Maintenance access key", bundle: .copy, locale: .copy), text: bind(\.accessKeyId), suppressesAutocorrection: true)
                     ProductField(title: String(localized: "Maintenance secret", bundle: .copy, locale: .copy), text: bind(\.secretAccessKey), suppressesAutocorrection: true, secure: true)
-                    ProductField(title: String(localized: "Device access key", bundle: .copy, locale: .copy), text: bind(\.deviceAccessKeyId), suppressesAutocorrection: true)
-                    ProductField(title: String(localized: "Device secret", bundle: .copy, locale: .copy), text: bind(\.deviceSecretAccessKey), suppressesAutocorrection: true, secure: true)
+                    if draft.recoveryPassword == nil {
+                        ProductField(title: String(localized: "Device access key", bundle: .copy, locale: .copy), text: bind(\.deviceAccessKeyId), suppressesAutocorrection: true)
+                        ProductField(title: String(localized: "Device secret", bundle: .copy, locale: .copy), text: bind(\.deviceSecretAccessKey), suppressesAutocorrection: true, secure: true)
+                    }
                     if draft.storage == "r2" {
                         ProductField(title: String(localized: "Cloudflare API token (optional)", bundle: .copy, locale: .copy), text: bind(\.cloudflareToken), suppressesAutocorrection: true, secure: true)
                         Text(String(localized: "With a token that may create API tokens, each device gets its own R2 key, scoped to this bucket, and removing a device deletes it. Without it, devices share the device key.", bundle: .copy, locale: .copy))
@@ -840,11 +905,147 @@ struct CreatePage: View {
                     .foregroundStyle(SatchelInk.danger)
             }
             WideButton(
-                title: String(localized: "Create", bundle: .copy, locale: .copy),
+                title: draft.recoveryPassword == nil ? String(localized: "Create", bundle: .copy, locale: .copy) : String(localized: "Recover existing files", bundle: .copy, locale: .copy),
                 disabled: draft.busy || !draft.complete,
                 id: "create-submit",
                 action: onSubmit
             )
+        }
+    }
+}
+
+private struct OfflineFiles: View {
+    let work: URL
+    @Environment(\.dismiss) private var dismiss
+    @State private var files: [URL]?
+    @State private var preview: URL?
+
+    var body: some View {
+        ProductScreen(title: String(localized: "Available offline", bundle: .copy, locale: .copy),
+                      backLabel: String(localized: "Back", bundle: .copy, locale: .copy), onBack: { dismiss() }) {
+            if let files {
+                if files.isEmpty { Text(String(localized: "No downloaded files yet.", bundle: .copy, locale: .copy)) }
+                ForEach(files, id: \.self) { url in
+                    Button(String(url.path.dropFirst(work.deletingLastPathComponent().path.count + 1))) { preview = url }
+                }
+            } else { ProgressView() }
+        }
+        .quickLookPreview($preview)
+        .task {
+            let parent = work.deletingLastPathComponent()
+            files = await Task.detached {
+                let fm = FileManager.default
+                let roots = (try? fm.contentsOfDirectory(at: parent, includingPropertiesForKeys: [.isSymbolicLinkKey])) ?? []
+                var found: [URL] = []
+                for root in roots where root.lastPathComponent.range(of: "^work(-[a-z0-9-]{1,64})?$", options: .regularExpression) != nil {
+                    guard (try? root.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false,
+                          let entries = fm.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey]) else { continue }
+                    for case let file as URL in entries {
+                        guard let info = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]) else { continue }
+                        if info.isSymbolicLink == true { entries.skipDescendants(); continue }
+                        if info.isRegularFile == true { found.append(file) }
+                    }
+                }
+                return found.sorted { $0.path < $1.path }
+            }.value
+        }
+    }
+}
+
+private struct DeviceAccessList: View {
+    @State private var devices: [SatchelCore.RemovableDevice] = []
+    @State private var selected: SatchelCore.RemovableDevice?
+    @State private var busy = true
+    @State private var failed = false
+
+    private func load(_ remove: String = "") async {
+        busy = true
+        let result = await Task.detached {
+            GrantVault.read().flatMap { SatchelCore.manageDevices(grant: $0, remove: remove) }
+        }.value
+        if let result { devices = result }
+        failed = result == nil
+        busy = false
+    }
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            Text(String(localized: "Paired device keys", bundle: .copy, locale: .copy)).font(.headline)
+            if busy {
+                ProgressView()
+            } else if failed {
+                Button(String(localized: "Could not verify access. Try again", bundle: .copy, locale: .copy)) { Task { await load() } }
+            } else if devices.isEmpty {
+                Text(String(localized: "No other device keys.", bundle: .copy, locale: .copy))
+            } else {
+                ForEach(devices, id: \.key) { device in
+                    Button(String(localized: "Remove access: \(device.name)", bundle: .copy, locale: .copy)) { selected = device }
+                }
+            }
+        }
+        .task { await load() }
+        .alert(item: $selected) { device in
+            Alert(title: Text(String(localized: "Remove access: \(device.name)", bundle: .copy, locale: .copy)),
+                  message: Text(String(localized: "Downloaded files remain. Shared storage credentials and recovery passwords must be changed separately.", bundle: .copy, locale: .copy)),
+                  primaryButton: .cancel(), secondaryButton: .destructive(Text(String(localized: "Remove access", bundle: .copy, locale: .copy))) { Task { await load(device.key) } })
+        }
+    }
+}
+
+private struct AuthorizePhonePage: View {
+    private func copy(_ key: String.LocalizationValue) -> String {
+        String(localized: key, bundle: .copy, locale: .copy)
+    }
+    let onBack: () -> Void
+    let onDone: () -> Void
+    @State private var recovery = ""
+    @State private var key = ""
+    @State private var secret = ""
+    @State private var token = ""
+    @State private var busy = false
+    @State private var failed = false
+
+    private var endpoint: String {
+        guard let grant = GrantVault.read(),
+              let fields = try? JSONSerialization.jsonObject(with: Data(grant.utf8)) as? [String: Any]
+        else { return "" }
+        return fields["endpoint"] as? String ?? ""
+    }
+
+    var body: some View {
+        ProductScreen(title: copy("Add device"), backLabel: copy("Back"), backDisabled: busy, onBack: onBack) {
+            if endpoint != "gdrive" { Text(copy("Verify the recovery password and the maintenance key for this storage. The first device can be offline.")) }
+            Text(endpoint).font(.footnote)
+            VStack(alignment: .leading, spacing: 12) {
+                SecureField(copy("Recovery password"), text: $recovery)
+                if endpoint != "gdrive" {
+                    TextField(copy("Maintenance access key"), text: $key)
+                    SecureField(copy("Maintenance secret"), text: $secret)
+                }
+                if URL(string: endpoint)?.host?.hasSuffix(".r2.cloudflarestorage.com") == true {
+                    SecureField(copy("Cloudflare API token for issuing device keys"), text: $token)
+                }
+            }
+            .textFieldStyle(.roundedBorder)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .disabled(busy)
+            if failed { Text(copy("Could not verify ownership. Check the password, storage credentials and connection.")) }
+            WideButton(title: copy("Authorize this phone"), disabled: busy, id: "authorize-phone") {
+                busy = true
+                let values = (recovery, key, secret, token)
+                Task {
+                    let saved = await Task.detached {
+                        guard let old = GrantVault.read(),
+                              let fresh = SatchelCore.authorizePhone(grant: old, recovery: values.0, key: values.1, secret: values.2, token: values.3)
+                        else { return false }
+                        return GrantVault.write(fresh)
+                    }.value
+                    busy = false
+                    failed = !saved
+                    if saved { onDone() }
+                }
+            }
         }
     }
 }
@@ -950,9 +1151,17 @@ struct HoldPage: View {
                 WideButton(title: String(localized: "Approve", bundle: .copy, locale: .copy), disabled: state.busy, id: "hold-approve", action: onApprove)
                 WideButton(title: String(localized: "Deny", bundle: .copy, locale: .copy), primary: false, disabled: state.busy, id: "hold-deny", action: onDeny)
             } else {
-                Text(String(localized: "Waiting for the other device to enter the code.", bundle: .copy, locale: .copy))
+                Text(String(localized: "On the new device, choose Connect to my files. Scan this QR code or use the details below.", bundle: .copy, locale: .copy))
                     .font(.subheadline)
                     .foregroundStyle(SatchelInk.secondary)
+                if let data = state.qr, let image = UIImage(data: data) {
+                    Image(uiImage: image)
+                        .interpolation(.none)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 240, height: 240)
+                        .accessibilityLabel(String(localized: "Invite QR", bundle: .copy, locale: .copy))
+                }
                 ProductCard {
                     Text(String(localized: "Code \(state.offer.code)", bundle: .copy, locale: .copy))
                         .accessibilityIdentifier("hold-code")
@@ -962,14 +1171,6 @@ struct HoldPage: View {
                         .accessibilityIdentifier("hold-fingerprint")
                 }
                 .foregroundStyle(SatchelInk.ink)
-                if let data = state.qr, let image = UIImage(data: data) {
-                    Image(uiImage: image)
-                        .interpolation(.none)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 240, height: 240)
-                        .accessibilityLabel(String(localized: "Invite QR", bundle: .copy, locale: .copy))
-                }
                 Text(String(localized: "The recovery password is not in the invite.", bundle: .copy, locale: .copy))
                     .font(.footnote)
                     .foregroundStyle(SatchelInk.secondary)
@@ -980,6 +1181,16 @@ struct HoldPage: View {
 
 func createFailureCopy(_ reason: String) -> String {
     switch reason {
+    case "restore_vault":
+        return String(localized: "This device could not save its access key. Your recovery password still works. Unlock the device and try again.", bundle: .copy, locale: .copy)
+    case "drive_exists":
+        return String(localized: "This account already has encrypted files. Go back and choose Recover existing files.", bundle: .copy, locale: .copy)
+    case "drive_missing":
+        return String(localized: "No Satchel files were found in this Google account. Check the account you selected.", bundle: .copy, locale: .copy)
+    case "google":
+        return String(localized: "Google sign-in did not finish. Try again.", bundle: .copy, locale: .copy)
+    case "recovery":
+        return String(localized: "Could not verify ownership. Check the password, storage credentials and connection.", bundle: .copy, locale: .copy)
     case "protection":
         return String(localized: "The storage refused: turn on bucket versioning and remove lifecycle rules that delete objects.", bundle: .copy, locale: .copy)
     case "denied":

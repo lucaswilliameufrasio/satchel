@@ -29,6 +29,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -69,17 +75,22 @@ internal fun CreateScreen(
         autoCorrectEnabled = false,
     )
     val enabled = !form.busy
-    PhoneScaffold(title = stringResource(R.string.create_title), onBack = onBack, backEnabled = enabled) { padding ->
+    val restoring = form.recoveryPassword != null
+    PhoneScaffold(title = stringResource(if (restoring) R.string.restore_existing else R.string.create_title), onBack = onBack, backEnabled = enabled) { padding ->
         Column(
             modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp)
                 .verticalScroll(rememberScrollState()),
         ) {
-            Text(stringResource(R.string.create_note), color = satchel.secondary)
+            if (restoring) {
+                Field(R.string.recovery_title, form.recoveryPassword.orEmpty(), enabled, plain, secret = true) { onForm(form.copy(recoveryPassword = it, failed = false)) }
+            } else {
+                Text(stringResource(R.string.create_note), color = satchel.secondary)
+            }
             Row(
                 modifier = Modifier.padding(top = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                for (choice in StorageChoice.entries) {
+                for (choice in StorageChoice.entries.filter { it != StorageChoice.Drive }) {
                     val chosen = form.storage == choice
                     FilterChip(
                         selected = chosen,
@@ -94,7 +105,12 @@ internal fun CreateScreen(
                     )
                 }
             }
-            if (form.storage == StorageChoice.Folder) {
+            if (BuildConfig.GOOGLE_DRIVE_ENABLED) {
+                FilterChip(selected = form.storage == StorageChoice.Drive, enabled = enabled, onClick = { onForm(form.copy(storage = StorageChoice.Drive, failed = false)) }, label = { Text(stringResource(R.string.google_drive)) })
+            }
+            if (form.storage == StorageChoice.Drive) {
+                Text(stringResource(R.string.google_drive_note))
+            } else if (form.storage == StorageChoice.Folder) {
                 Text(stringResource(R.string.create_folder_note), color = satchel.secondary, modifier = Modifier.padding(top = 8.dp))
             } else {
                 Text(stringResource(R.string.create_object_note), color = satchel.secondary, modifier = Modifier.padding(top = 8.dp))
@@ -104,8 +120,10 @@ internal fun CreateScreen(
                 Field(R.string.field_prefix, form.prefix, enabled, plain) { onForm(form.copy(prefix = it, failed = false)) }
                 Field(R.string.field_maintenance_key, form.accessKeyId, enabled, plain) { onForm(form.copy(accessKeyId = it, failed = false)) }
                 Field(R.string.field_maintenance_secret, form.secretAccessKey, enabled, plain, secret = true) { onForm(form.copy(secretAccessKey = it, failed = false)) }
-                Field(R.string.field_device_key, form.deviceAccessKeyId, enabled, plain) { onForm(form.copy(deviceAccessKeyId = it, failed = false)) }
-                Field(R.string.field_device_secret, form.deviceSecretAccessKey, enabled, plain, secret = true) { onForm(form.copy(deviceSecretAccessKey = it, failed = false)) }
+                if (!restoring) {
+                    Field(R.string.field_device_key, form.deviceAccessKeyId, enabled, plain) { onForm(form.copy(deviceAccessKeyId = it, failed = false)) }
+                    Field(R.string.field_device_secret, form.deviceSecretAccessKey, enabled, plain, secret = true) { onForm(form.copy(deviceSecretAccessKey = it, failed = false)) }
+                }
                 if (form.storage == StorageChoice.R2) {
                     Field(R.string.field_cloudflare_token, form.cloudflareToken, enabled, plain, secret = true) { onForm(form.copy(cloudflareToken = it, failed = false)) }
                     Text(stringResource(R.string.cloudflare_token_note), color = satchel.secondary, modifier = Modifier.padding(top = 8.dp))
@@ -115,11 +133,99 @@ internal fun CreateScreen(
                 FailureText(stringResource(createFailureCopy(form.reason)), modifier = Modifier.padding(top = 12.dp))
             }
             PrimaryButton(
-                stringResource(if (form.busy) R.string.creating else R.string.create),
+                stringResource(if (form.busy) R.string.catalog_loading else if (restoring) R.string.restore_existing else R.string.create),
                 onClick = onSubmit,
                 enabled = enabled && createFormComplete(form),
                 modifier = Modifier.padding(top = 16.dp, bottom = 32.dp),
             )
+        }
+    }
+}
+
+@Composable
+internal fun DeviceAccessList(manage: (String) -> String) {
+    val scope = rememberCoroutineScope()
+    var entries by remember { mutableStateOf(emptyList<Pair<String, String>>()) }
+    var selection by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var busy by remember { mutableStateOf(true) }
+    var failed by remember { mutableStateOf(false) }
+    suspend fun load(remove: String) {
+        busy = true
+        val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val array = org.json.JSONArray(manage(remove))
+                List(array.length()) { index ->
+                    val row = array.getJSONObject(index)
+                    row.getString("key") to row.getString("name")
+                }
+            }
+        }
+        failed = result.isFailure
+        result.onSuccess { entries = it }
+        busy = false
+    }
+    androidx.compose.runtime.LaunchedEffect(Unit) { load("") }
+    Column {
+        Text(stringResource(R.string.paired_keys))
+        when {
+            busy -> androidx.compose.material3.LinearProgressIndicator()
+            failed -> androidx.compose.material3.TextButton(onClick = { scope.launch { load("") } }) { Text(stringResource(R.string.access_retry)) }
+            entries.isEmpty() -> Text(stringResource(R.string.no_paired_keys))
+            else -> for (entry in entries) {
+                androidx.compose.material3.TextButton(onClick = { selection = entry }) {
+                    Text(stringResource(R.string.remove_named, entry.second))
+                }
+            }
+        }
+    }
+    selection?.let { entry ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { selection = null },
+            title = { Text(stringResource(R.string.remove_named, entry.second)) },
+            text = { Text(stringResource(R.string.remove_effect)) },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { selection = null }) { Text(stringResource(android.R.string.cancel)) } },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = {
+                selection = null
+                scope.launch { load(entry.first) }
+            }) { Text(stringResource(R.string.remove_access)) } },
+        )
+    }
+}
+
+@Composable
+internal fun AuthorizeScreen(
+    endpoint: String,
+    onBack: () -> Unit,
+    authorize: suspend (String, String, String, String) -> Boolean,
+) {
+    var password by remember { mutableStateOf("") }
+    var key by remember { mutableStateOf("") }
+    var secret by remember { mutableStateOf("") }
+    var token by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val r2 = android.net.Uri.parse(endpoint).host?.endsWith(".r2.cloudflarestorage.com") == true
+    PhoneScaffold(title = stringResource(R.string.show_invite), onBack = onBack, backEnabled = !busy) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp).verticalScroll(rememberScrollState())) {
+            Text(stringResource(if (endpoint == "gdrive") R.string.google_drive_note else R.string.verify_owner))
+            Text(endpoint)
+            Field(R.string.recovery_title, password, !busy, KeyboardOptions.Default, true) { password = it }
+            if (endpoint != "gdrive") {
+                Field(R.string.field_maintenance_key, key, !busy, KeyboardOptions.Default) { key = it }
+                Field(R.string.field_maintenance_secret, secret, !busy, KeyboardOptions.Default, true) { secret = it }
+            }
+            if (r2) {
+                Field(R.string.required_cloudflare_token, token, !busy, KeyboardOptions.Default, true) { token = it }
+            }
+            if (failed) FailureText(stringResource(R.string.verify_failed))
+            PrimaryButton(stringResource(R.string.verify_button), enabled = !busy, onClick = {
+                busy = true
+                scope.launch {
+                    failed = !authorize(password, key, secret, token)
+                    busy = false
+                }
+            })
         }
     }
 }
@@ -195,9 +301,6 @@ internal fun HoldScreen(
         ) {
             if (approval == null) {
                 Text(stringResource(R.string.invite_waiting), color = satchel.secondary)
-                Text(stringResource(R.string.invite_code, offer.code), modifier = Modifier.padding(top = 12.dp))
-                Text(stringResource(R.string.invite_address, offer.address))
-                Text(stringResource(R.string.invite_fingerprint, groupedHex(offer.fingerprint)))
                 val bitmap = qr?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
                 if (bitmap != null) {
                     Image(
@@ -206,6 +309,9 @@ internal fun HoldScreen(
                         modifier = Modifier.size(240.dp).padding(top = 12.dp),
                     )
                 }
+                Text(stringResource(R.string.invite_code, offer.code), modifier = Modifier.padding(top = 12.dp))
+                Text(stringResource(R.string.invite_address, offer.address))
+                Text(stringResource(R.string.invite_fingerprint, groupedHex(offer.fingerprint)))
                 Text(stringResource(R.string.invite_note), modifier = Modifier.padding(top = 12.dp))
             } else {
                 Text(stringResource(R.string.invite_device, approval.deviceName))

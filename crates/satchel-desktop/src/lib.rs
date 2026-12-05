@@ -4,7 +4,11 @@
 //! when no display is available.
 
 mod app;
+#[cfg(debug_assertions)]
+#[doc(hidden)]
+pub mod dev;
 mod error;
+mod google;
 mod picker;
 mod profile;
 mod secrets;

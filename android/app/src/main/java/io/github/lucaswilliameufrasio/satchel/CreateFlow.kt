@@ -6,6 +6,7 @@ import java.io.File
 
 /** Where the new repository lives. The same fields as the desktop. */
 internal enum class StorageChoice(val wire: String, @StringRes val label: Int) {
+    Drive("gdrive", R.string.google_drive),
     Folder("folder", R.string.storage_folder),
     S3("s3", R.string.storage_s3),
     R2("r2", R.string.storage_r2),
@@ -13,6 +14,8 @@ internal enum class StorageChoice(val wire: String, @StringRes val label: Int) {
 }
 
 internal data class CreateForm(
+    val recoveryPassword: String? = null,
+    val driveToken: String = "",
     val storage: StorageChoice = StorageChoice.Folder,
     val endpoint: String = "",
     val bucket: String = "",
@@ -32,9 +35,12 @@ internal data class CreateForm(
 /** The spec the native side reads. Secrets travel to the library and nowhere else. */
 internal fun createSpecJson(form: CreateForm, directory: String, deviceId: String): String {
     val fields = mutableListOf<String>()
+    form.recoveryPassword?.let { fields.add("\"recovery_password\":" + jsonString(it)) }
     fields.add("\"kind\":" + jsonString(form.storage.wire))
     fields.add("\"device_id\":" + jsonString(deviceId))
-    if (form.storage == StorageChoice.Folder) {
+    if (form.storage == StorageChoice.Drive) {
+        fields.add("\"access_token\":" + jsonString(form.driveToken))
+    } else if (form.storage == StorageChoice.Folder) {
         fields.add("\"directory\":" + jsonString(directory))
     } else {
         fields.add("\"endpoint\":" + jsonString(form.endpoint.trim()))
@@ -54,6 +60,11 @@ internal fun createSpecJson(form: CreateForm, directory: String, deviceId: Strin
 
 /** True when every field the chosen storage needs has text. */
 internal fun createFormComplete(form: CreateForm): Boolean {
+    if (form.storage == StorageChoice.Drive) return form.recoveryPassword == null || form.recoveryPassword.isNotBlank()
+    if (form.recoveryPassword != null) {
+        return form.recoveryPassword.isNotBlank() && (form.storage == StorageChoice.Folder ||
+            listOf(form.endpoint, form.bucket, form.region, form.accessKeyId, form.secretAccessKey).all { it.isNotBlank() })
+    }
     if (form.storage == StorageChoice.Folder) {
         return true
     }
@@ -77,6 +88,11 @@ internal fun createFormComplete(form: CreateForm): Boolean {
 /** Why the native side refused, in words a person can act on. */
 @StringRes
 internal fun createFailureCopy(reason: String): Int = when (reason) {
+    "restore_vault" -> R.string.restore_vault_failed
+    "drive_exists" -> R.string.drive_already_exists
+    "drive_missing" -> R.string.drive_missing
+    "google" -> R.string.google_not_connected
+    "recovery" -> R.string.verify_failed
     "protection" -> R.string.create_failed_protection
     "denied" -> R.string.create_failed_denied
     "exists" -> R.string.create_failed_exists

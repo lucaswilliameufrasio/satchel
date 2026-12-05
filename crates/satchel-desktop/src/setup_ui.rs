@@ -5,7 +5,7 @@
 //! with a random token. The recovery password appears once, in the answer to
 //! the create form, and is not written anywhere by this module.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -66,6 +66,8 @@ where
         token,
         host,
         picker,
+        drive_consent: Mutex::new(None),
+        drive_setup: Mutex::new(None),
     });
     thread::spawn(move || {
         for stream in listener.incoming() {
@@ -87,6 +89,128 @@ struct Shared<S> {
     token: String,
     host: String,
     picker: Option<FolderPicker>,
+    drive_consent: Mutex<Option<(crate::google::Consent, PathBuf)>>,
+    drive_setup: Mutex<Option<DriveSetup>>,
+}
+
+struct DriveSetup {
+    ticket: String,
+    folder: PathBuf,
+    refresh: String,
+    started: std::time::Instant,
+}
+
+type InviteHistory = VecDeque<(String, serde_json::Value)>;
+
+fn invite_history(desktop: &Desktop) -> std::io::Result<InviteHistory> {
+    let Some(path) = desktop.invite_history_path() else {
+        return Ok(VecDeque::new());
+    };
+    match std::fs::File::open(path) {
+        Ok(file) => Ok(serde_json::from_reader(file)?),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(VecDeque::new()),
+        Err(e) => Err(e),
+    }
+}
+
+fn drive_confirmation(
+    lang: Language,
+    home: &str,
+    ticket: &str,
+    exists: bool,
+    retry: bool,
+) -> String {
+    let question = if exists {
+        lang.pick("We found your encrypted files. Enter your recovery password to open them on this computer.", "Encontramos seus arquivos cifrados. Digite a senha de recuperação para abri-los neste computador.")
+    } else {
+        lang.pick("No Satchel repository was found in this account. Create one to start syncing.", "Não encontramos um repositório Satchel nesta conta. Crie um para começar a sincronizar.")
+    };
+    let input = if exists {
+        format!(
+            "<label>{}<input name=\"recovery\" type=\"password\" required autocomplete=\"off\"></label>",
+            lang.pick("Recovery password", "Senha de recuperação")
+        )
+    } else {
+        String::new()
+    };
+    let error = if retry {
+        format!(
+            "<p role=\"alert\">{}</p>",
+            lang.pick(
+                "This password did not open the recovery key. Check your saved password.",
+                "Esta senha não abriu a chave de recuperação. Confira a senha que você guardou."
+            )
+        )
+    } else {
+        String::new()
+    };
+    let submit = if exists {
+        lang.pick("Open my files", "Abrir meus arquivos")
+    } else {
+        lang.pick("Create encrypted repository", "Criar repositório cifrado")
+    };
+    page(
+        lang,
+        &format!(
+            "<h1>Google Drive</h1><p>{question}</p>{error}<form method=\"post\" action=\"{home}drive/finish\"><input type=\"hidden\" name=\"ticket\" value=\"{ticket}\">{input}<button>{submit}</button></form><a href=\"{home}\">{}</a>",
+            lang.pick("Cancel", "Cancelar")
+        ),
+    )
+}
+
+fn finish_drive<S: SecretStore>(
+    shared: &Shared<S>,
+    lang: Language,
+    form: &BTreeMap<String, String>,
+) -> String {
+    let home = format!("/{}/", shared.token);
+    let fail = |msg| {
+        page(
+            lang,
+            &format!(
+                "<h1>Google Drive</h1><p role=\"alert\">{}</p><a href=\"{home}\">{}</a>",
+                escape(msg),
+                lang.pick("Back to setup", "Voltar à configuração")
+            ),
+        )
+    };
+    let mut pending = lock(&shared.drive_setup);
+    if !pending.as_ref().is_some_and(|p| {
+        p.ticket == field(form, "ticket") && p.started.elapsed() < Duration::from_secs(600)
+    }) {
+        return fail(lang.pick("Sign in again.", "Entre novamente na sua conta."));
+    }
+    let setup = pending.take().expect("matched");
+    drop(pending);
+    let recovery = field(form, "recovery")
+        .split_whitespace()
+        .collect::<String>();
+    let client_file = lock(&shared.desktop).google_client_file();
+    let result = crate::google::Registration::load(&client_file)
+        .ok_or(Error::MissingSecret)
+        .and_then(|reg| {
+            lock(&shared.desktop).connect_drive(
+                &*shared.secrets,
+                setup.folder.clone(),
+                reg.location(&setup.refresh),
+                &setup.refresh,
+                &recovery,
+            )
+        });
+    match result {
+        Ok(created) if recovery.is_empty() => page(lang, &format!("<h1>{}</h1><p>{}</p>{}{}",
+            lang.pick("Save your recovery password", "Guarde a senha de recuperação"),
+            lang.pick("You need both this password and your Google account to recover your files.", "Para recuperar seus arquivos, você precisa desta senha e do acesso à sua conta Google."),
+            secret_block(lang, &created.recovery_password), saved_button(lang, &home))),
+        Ok(_) => dashboard(shared, lang, Some(Notice::Done(lang.pick("Google Drive connected.", "Google Drive conectado.").into()))),
+        Err(Error::NotTheRecovery) => {
+            let body = drive_confirmation(lang, &home, &setup.ticket, true, true);
+            lock(&shared.drive_setup).get_or_insert(setup);
+            body
+        }
+        Err(Error::Grant) => fail(lang.pick("No encrypted files were found in this account. Check the Google account you selected.", "Não encontramos arquivos cifrados nesta conta. Confira a conta Google escolhida.")),
+        Err(err) => fail(&describe(lang, &err)),
+    }
 }
 
 struct Request {
@@ -118,6 +242,68 @@ fn serve<S: SecretStore>(mut stream: TcpStream, shared: &Shared<S>) -> std::io::
         );
         return respond(&mut stream, 403, "text/html; charset=utf-8", &body);
     }
+    if request.method == "GET" && request.path.starts_with("/oauth/google?") {
+        let query = parse_form(request.path.split_once('?').expect("query").1);
+        let mut consent = lock(&shared.drive_consent);
+        if !consent
+            .as_ref()
+            .is_some_and(|(c, _)| c.matches(field(&query, "state")))
+        {
+            return respond(
+                &mut stream,
+                403,
+                "text/plain",
+                "Invalid or expired sign-in.",
+            );
+        }
+        let (attempt, folder) = consent.take().expect("matched");
+        drop(consent);
+        let lang = Language::from_accept_language(&request.accept_language)
+            .unwrap_or_else(|| lock(&shared.desktop).language());
+        let home = format!("/{}/", shared.token);
+        let retry = || {
+            page(
+                lang,
+                &format!(
+                    "<h1>Google Drive</h1><p>{}</p><a href=\"{home}\">{}</a>",
+                    lang.pick(
+                        "Sign-in did not finish. Your files have not changed.",
+                        "O login não terminou. Seus arquivos não foram alterados."
+                    ),
+                    lang.pick("Try again", "Tentar novamente")
+                ),
+            )
+        };
+        let code = field(&query, "code");
+        let result = if code.is_empty() {
+            None
+        } else {
+            attempt.finish(code).ok()
+        };
+        let Some(tokens) = result else {
+            return respond(&mut stream, 200, "text/html; charset=utf-8", &retry());
+        };
+        let Some(refresh) = tokens.refresh_token else {
+            return respond(&mut stream, 200, "text/html; charset=utf-8", &retry());
+        };
+        let client_file = lock(&shared.desktop).google_client_file();
+        let exists = crate::google::Registration::load(&client_file)
+            .and_then(|reg| reg.location(&refresh).config_present().ok());
+        let Some(exists) = exists else {
+            let body = page(lang, &format!("<h1>Google Drive</h1><p role=\"alert\">{}</p><a href=\"{home}\">{}</a>", lang.pick("Could not check this Google Drive. Check your connection and try again.", "Não foi possível consultar o Google Drive. Confira a conexão e tente novamente."), lang.pick("Back to setup", "Voltar à configuração")));
+            return respond(&mut stream, 200, "text/html; charset=utf-8", &body);
+        };
+        // Nothing is written to Drive until the user confirms in this page.
+        let ticket = new_token();
+        *lock(&shared.drive_setup) = Some(DriveSetup {
+            ticket: ticket.clone(),
+            folder,
+            refresh,
+            started: std::time::Instant::now(),
+        });
+        let body = drive_confirmation(lang, &home, &ticket, exists, false);
+        return respond(&mut stream, 200, "text/html; charset=utf-8", &body);
+    }
     let prefix = format!("/{}/", shared.token);
     let Some(route) = request.path.strip_prefix(&prefix) else {
         let language = Language::from_accept_language(&request.accept_language)
@@ -132,10 +318,56 @@ fn serve<S: SecretStore>(mut stream: TcpStream, shared: &Shared<S>) -> std::io::
     let language = Language::from_accept_language(&request.accept_language)
         .unwrap_or_else(|| lock(&shared.desktop).language());
     if let Some(action) = route.strip_prefix("add/") {
-        return add_action(&mut stream, shared, language, &request.method, action);
+        return add_action(
+            &mut stream,
+            shared,
+            language,
+            &request.method,
+            action,
+            query,
+        );
+    }
+    if request.method == "GET" && route == "sync-status" {
+        let desktop = lock(&shared.desktop);
+        let rows = sync_rows(&desktop.sync_lines());
+        drop(desktop);
+        return respond(&mut stream, 200, "text/html; charset=utf-8", &rows);
     }
     if request.method == "POST" && route == "pick" {
         return pick(&mut stream, shared, language, &parse_form(&request.body));
+    }
+    if request.method == "POST" && route == "drive/start" {
+        let form = parse_form(&request.body);
+        let Ok(folder) = required_path(language, &form, "drive_folder") else {
+            let body = page(
+                language,
+                &format!(
+                    "<h1>Google Drive</h1><p role=\"alert\">{}</p><a href=\"{prefix}\">{}</a>",
+                    language.pick(
+                        "Choose a folder on this computer first.",
+                        "Primeiro escolha uma pasta deste computador."
+                    ),
+                    language.pick("Choose folder", "Escolher pasta")
+                ),
+            );
+            return respond(&mut stream, 200, "text/html; charset=utf-8", &body);
+        };
+        let desktop = lock(&shared.desktop);
+        if desktop.profile().is_some() {
+            return not_found(&mut stream, language);
+        }
+        let client_file = desktop.google_client_file();
+        drop(desktop);
+        let Some(registration) = crate::google::Registration::load(&client_file) else {
+            let body = form_page(shared, language, None, &BTreeMap::new());
+            return respond(&mut stream, 200, "text/html; charset=utf-8", &body);
+        };
+        let (attempt, url) = crate::google::Consent::start(registration, &shared.host);
+        *lock(&shared.drive_consent) = Some((attempt, folder));
+        return write!(
+            stream,
+            "HTTP/1.1 303 See Other\r\nLocation: {url}\r\nReferrer-Policy: no-referrer\r\nCache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        );
     }
     let page = match (request.method.as_str(), route) {
         ("GET", "") => form_page(shared, language, None, &BTreeMap::new()),
@@ -146,6 +378,7 @@ fn serve<S: SecretStore>(mut stream: TcpStream, shared: &Shared<S>) -> std::io::
         }
         ("POST", "devices/remove") => remove_device(shared, language, &parse_form(&request.body)),
         ("POST", "create") => create(shared, language, &parse_form(&request.body)),
+        ("POST", "drive/finish") => finish_drive(shared, language, &parse_form(&request.body)),
         ("POST", "recovery") => change_recovery(shared, language),
         ("POST", "join") => join(shared, language, &parse_form(&request.body)),
         (
@@ -213,7 +446,13 @@ fn manage<S: SecretStore>(
                 };
                 let cloudflare_token = field(form, "cloudflare_token").to_string();
                 desktop
-                    .become_main(&*shared.secrets, field(form, "recovery"), maintenance)
+                    .become_main(
+                        &*shared.secrets,
+                        &field(form, "recovery")
+                            .split_whitespace()
+                            .collect::<String>(),
+                        maintenance,
+                    )
                     .and_then(|()| {
                         if cloudflare_token.is_empty() {
                             Ok(())
@@ -335,7 +574,7 @@ fn dashboard<S: SecretStore>(
         .collect();
     let place = desktop.storage_place().unwrap_or_default();
     let local = desktop.storage_is_local_folder();
-    let may_add = desktop.may_add_devices();
+    let can_connect = profile.object_store.is_some() || profile.kind == StorageKind::GoogleDrive;
     let devices = desktop.devices().to_vec();
     let sync_lines = desktop.sync_lines();
     drop(desktop);
@@ -497,7 +736,23 @@ fn dashboard<S: SecretStore>(
     } else {
         String::new()
     };
-    let status = status_card(language, &sync_lines, may_add, &base);
+    let status = status_card(language, &sync_lines, can_connect, &base);
+    let last_decision = invite_history(&lock(&shared.desktop))
+        .ok()
+        .and_then(|history| {
+            history
+                .back()?
+                .1
+                .get("decision")?
+                .as_str()
+                .map(str::to_owned)
+        });
+    let last_decision = match last_decision.as_deref() {
+        Some("approve") => t("Last invite: approved.", "Último convite: aprovado."),
+        Some("deny") => t("Last invite: denied.", "Último convite: negado."),
+        Some("stop") => t("Last invite: closed.", "Último convite: encerrado."),
+        _ => "",
+    };
     page(
         language,
         &format!(
@@ -506,6 +761,7 @@ fn dashboard<S: SecretStore>(
 <section class=\"card\"><h2>{folders_title}</h2>{kept}</section>
 {elsewhere}
 {devices_card}
+{last_decision}
 <section class=\"card\"><h2>{add_title}</h2><p class=\"hint\">{add_hint}</p>
 <form method=\"post\" action=\"{base}folders/add\">
 <label for=\"new-folder\">{folder_label}</label>{new_field}
@@ -531,7 +787,7 @@ finally{{b.disabled=false;b.textContent=label;}}}});}}
 for(const b of document.querySelectorAll('[data-reveal]')){{b.addEventListener('click',()=>{{const box=document.getElementById(b.dataset.reveal);box.hidden=false;b.hidden=true;b.setAttribute('aria-expanded','true');box.querySelector('input,button').focus();}});}}
 for(const b of document.querySelectorAll('[data-hide]')){{b.addEventListener('click',()=>{{const box=document.getElementById(b.dataset.hide);box.hidden=true;const o=document.querySelector('[data-reveal=\"'+b.dataset.hide+'\"]');o.hidden=false;o.setAttribute('aria-expanded','false');o.focus();}});}}
 const leaveOpen=document.getElementById('leave-open'),leaveBox=document.getElementById('leave-confirm');
-leaveOpen.addEventListener('click',()=>{{leaveBox.hidden=false;leaveOpen.hidden=true;leaveOpen.setAttribute('aria-expanded','true');leaveBox.querySelector('button.danger').focus();}});
+leaveOpen.addEventListener('click',()=>{{leaveBox.hidden=false;leaveOpen.hidden=true;leaveOpen.setAttribute('aria-expanded','true');document.getElementById('leave-cancel').focus();}});
 document.getElementById('leave-cancel').addEventListener('click',()=>{{leaveBox.hidden=true;leaveOpen.hidden=false;leaveOpen.setAttribute('aria-expanded','false');leaveOpen.focus();}});
 </script>",
             devices_card = devices_card(language, &profile, &devices),
@@ -573,8 +829,7 @@ document.getElementById('leave-cancel').addEventListener('click',()=>{{leaveBox.
 }
 
 /// The top of the dashboard: how the last sync on this device ended, and the way to add a device.
-fn status_card(language: Language, lines: &[crate::SyncLine], may_add: bool, base: &str) -> String {
-    let t = |en: &'static str, pt: &'static str| language.pick(en, pt);
+fn sync_rows(lines: &[crate::SyncLine]) -> String {
     let mut rows = String::new();
     for (index, line) in lines.iter().enumerate() {
         let class = match (index, line.tone) {
@@ -595,6 +850,12 @@ fn status_card(language: Language, lines: &[crate::SyncLine], may_add: bool, bas
             escape(&line.text)
         ));
     }
+    rows
+}
+
+fn status_card(language: Language, lines: &[crate::SyncLine], may_add: bool, base: &str) -> String {
+    let t = |en: &'static str, pt: &'static str| language.pick(en, pt);
+    let rows = sync_rows(lines);
     let add = if !may_add {
         String::new()
     } else {
@@ -605,17 +866,21 @@ fn status_card(language: Language, lines: &[crate::SyncLine], may_add: bool, bas
     };
     format!(
         "<section class=\"card\" aria-labelledby=\"sync-title\"><h2 id=\"sync-title\">{title}</h2>\
-         {rows}<p class=\"hint\">{how}</p>\
+         <div id=\"sync-lines\" role=\"status\">{rows}</div><p class=\"hint\" id=\"sync-offline\" hidden>{offline}</p>\
          <form method=\"post\" action=\"{base}sync\" onsubmit=\"busy(this,'{syncing}')\">\
-         <button class=\"secondary\">{sync}</button></form>{add}</section>",
+         <button class=\"secondary\">{sync}</button></form>{add}</section>
+         <script>async function refreshStatus(){{
+         if(!document.hidden){{const notice=document.getElementById('sync-offline');
+         try{{const r=await fetch('{base}sync-status',{{cache:'no-store'}});
+         if(!r.ok)throw Error();const html=await r.text();const rows=document.getElementById('sync-lines');
+         if(rows.innerHTML!==html)rows.innerHTML=html;notice.hidden=true;
+         }}catch{{notice.hidden=false;}}}}setTimeout(refreshStatus,5000);}}setTimeout(refreshStatus,5000);</script>",
         syncing = t("Syncing…", "Sincronizando…"),
         sync = t("Sync now", "Sincronizar agora"),
         title = t("Sync on this device", "Sincronização neste aparelho"),
-        how = t(
-            "The Satchel menu syncs every two minutes and shows the same state. This page shows \
-             it as of when it opened.",
-            "O menu do Satchel sincroniza a cada dois minutos e mostra o mesmo estado. Esta \
-             página mostra como estava quando abriu.",
+        offline = t(
+            "Showing the last known status. Reconnecting to Satchel…",
+            "Mostrando o último estado conhecido. Reconectando ao Satchel…",
         ),
     )
 }
@@ -1010,9 +1275,43 @@ fn add_page<S: SecretStore>(shared: &Shared<S>, language: Language) -> String {
         ));
     }
     if desktop.offer().is_none() {
+        if desktop
+            .profile()
+            .is_some_and(|p| p.kind == StorageKind::GoogleDrive)
+        {
+            let base = format!("/{}/", shared.token);
+            return page(
+                language,
+                &format!(
+                    "<h1>{title}</h1><p>{}</p><a href=\"{base}\">{}</a>",
+                    t(
+                        "On the new phone, choose Recover existing files → Google Drive. On a computer, choose Connect Google Drive. Use the same Google account and enter your recovery password.",
+                        "No novo celular, escolha Recuperar arquivos existentes → Google Drive. No computador, escolha Conectar Google Drive. Use a mesma conta Google e informe sua senha de recuperação.",
+                    ),
+                    t("Back", "Voltar")
+                ),
+            );
+        }
         // Nobody else reaches a folder on this computer: no invite is opened for it.
         if desktop.storage_is_local_folder() {
             return refuse(&describe(language, &Error::LocalRepository));
+        }
+        if !desktop.may_add_devices() {
+            let form = main_card(
+                shared,
+                language,
+                desktop.profile().expect("configured device"),
+            );
+            return page(
+                language,
+                &format!(
+                    "<h1>{title}</h1><p>{}</p>{form}",
+                    t(
+                        "Verify ownership here, then choose Add device. The first device can be offline.",
+                        "Confirme aqui que o armazenamento é seu e depois escolha Adicionar aparelho. O primeiro aparelho pode estar desligado.",
+                    )
+                ),
+            );
         }
         if let Err(err) = desktop.open_add_device(add_device_config()) {
             return refuse(&describe(language, &err));
@@ -1054,6 +1353,7 @@ fn add_page<S: SecretStore>(shared: &Shared<S>, language: Language) -> String {
         language,
         &format!(
             "<h1>{title}</h1>{local}
+<p id=\"connection-error\" role=\"status\" hidden>{reconnecting}</p>
 <section class=\"card\" id=\"waiting\"><h2>{scan_title}</h2>
 <p class=\"hint\">{scan_hint}</p>
 <img class=\"qr\" src=\"{base}add/qr.png?{alias}\" alt=\"{qr_alt}\">
@@ -1064,7 +1364,7 @@ fn add_page<S: SecretStore>(shared: &Shared<S>, language: Language) -> String {
 <p class=\"hint\">{expires}</p>
 <p class=\"hint\">{copy_hint}</p>
 <textarea id=\"invite\" hidden readonly>{invite}</textarea>
-<button type=\"button\" class=\"secondary\" onclick=\"navigator.clipboard.writeText(document.getElementById('invite').value).then(()=>toast('{copied}','ok'),()=>toast('{copy_failed}','error'))\">{copy}</button>
+<button type=\"button\" class=\"secondary\" id=\"copy-invite\" data-copied=\"{copied}\" data-failed=\"{copy_failed}\">{copy}</button>
 <button type=\"button\" class=\"secondary\" onclick=\"act('stop',this)\">{stop}</button></section>
 <section class=\"card\" id=\"pending\" hidden><h2 id=\"who\"></h2>
 <p id=\"what\" class=\"hint\"></p>
@@ -1075,24 +1375,30 @@ fn add_page<S: SecretStore>(shared: &Shared<S>, language: Language) -> String {
 <section class=\"card\" id=\"done\" hidden role=\"status\"><p id=\"result\"></p>
 <button type=\"button\" onclick=\"location.reload()\">{again}</button></section>
 <script>
-const base='{base}';let stopped=false;
-const words={{joins:'{joins}',system:'{system}',from:'{from}',typed:'{typed}',approved:'{approved}',approvedShared:'{approved_shared}',denied:'{denied}',closed:'{closed}'}};
+const base='{base}';const inviteQuery='?'+encodeURIComponent('{alias}');let stopped=false;
+const words={{joins:'{joins}',system:'{system}',from:'{from}',typed:'{typed}',approved:'{approved}',approvedShared:{approved_shared},denied:'{denied}',closed:'{closed}'}};
+const copyInvite=document.getElementById('copy-invite');
+copyInvite.onclick=async()=>{{try{{await navigator.clipboard.writeText(document.getElementById('invite').value);toast(copyInvite.dataset.copied,'ok');}}catch{{toast(copyInvite.dataset.failed,'error');}}}};
 function show(id){{for(const s of ['waiting','pending','done'])document.getElementById(s).hidden=s!==id;}}
 function finish(text,bad){{stopped=true;const r=document.getElementById('result');r.textContent=text;r.className=bad?'error':'';show('done');}}
-async function poll(){{if(stopped)return;try{{const r=await fetch(base+'add/state');const s=await r.json();
+async function poll(){{if(stopped)return;try{{const r=await fetch(base+'add/state'+inviteQuery,{{cache:'no-store'}});const s=await r.json();
 if(stopped)return;
+document.getElementById('connection-error').hidden=true;
+if(s.decision){{finish(s.decision==='approve'?(s.sharedKey?words.approvedShared:words.approved):s.decision==='deny'?words.denied:words.closed,false);return;}}
 if(s.state==='pending'){{document.getElementById('who').textContent=words.joins.replace('%',s.name);
 document.getElementById('what').textContent=words.system+' '+s.os+' · '+words.from+' '+s.from+' · '+words.typed+' '+s.code;show('pending');}}
-else if(s.state==='closed'){{finish(s.problem||words.closed,!!s.problem);return;}}}}catch(e){{}}setTimeout(poll,1000);}}
+else if(s.state==='closed'){{finish(s.problem||words.closed,!!s.problem);return;}}}}catch{{if(!stopped)document.getElementById('connection-error').hidden=false;}}setTimeout(poll,1000);}}
 async function act(what,button){{stopped=true;for(const b of document.querySelectorAll('button'))b.disabled=true;
-button.textContent=what==='approve'?'{approving}':what==='deny'?'{denying}':'{stopping}';button.setAttribute('aria-busy','true');
-try{{const r=await fetch(base+'add/'+what,{{method:'POST'}});const s=await r.json();
+const label=button.textContent;button.textContent=what==='approve'?'{approving}':what==='deny'?'{denying}':'{stopping}';button.setAttribute('aria-busy','true');
+try{{const r=await fetch(base+'add/'+what+inviteQuery,{{method:'POST'}});const s=await r.json();
 if(!s.ok){{finish(s.message,true);return;}}
 finish(what==='approve'?(s.sharedKey?words.approvedShared:words.approved):what==='deny'?words.denied:words.closed,false);}}
-finally{{for(const b of document.querySelectorAll('button'))b.disabled=false;}}}}
+catch{{document.getElementById('connection-error').hidden=false;stopped=false;await poll();}}
+finally{{button.textContent=label;button.removeAttribute('aria-busy');for(const b of document.querySelectorAll('button'))b.disabled=false;}}}}
 poll();
 </script>",
             scan_title = t("On the phone: scan this code", "No celular: leia este código"),
+            reconnecting = t("Connection interrupted. Checking what happened to this invite…", "A conexão caiu. Conferindo o que aconteceu com este convite…"),
             scan_hint = t(
                 "Open Satchel on the phone and choose to scan the code.",
                 "Abra o Satchel no celular e escolha ler o código.",
@@ -1147,14 +1453,14 @@ poll();
                 "Done. The device received what it needs and is opening the repository.",
                 "Pronto. O aparelho recebeu o que precisa e está abrindo o repositório.",
             ),
-            approved_shared = t(
+            approved_shared = serde_json::json!(t(
                 "Done. The device is opening the repository. It got the bucket key all devices \
                  share, because the maintenance key can't make keys: removing it later won't cut \
                  its bucket access.",
                 "Pronto. O aparelho está abrindo o repositório. Ele recebeu a chave do bucket que \
                  todos os aparelhos dividem, porque a chave de manutenção não cria chaves: \
                  removê-lo depois não corta o acesso dele ao bucket.",
-            ),
+            )),
             denied = t("Denied. Nothing was sent.", "Recusado. Nada foi enviado."),
             closed = t("Add device is closed.", "Adicionar aparelho foi encerrado."),
         ),
@@ -1189,11 +1495,28 @@ fn add_action<S: SecretStore>(
     language: Language,
     method: &str,
     action: &str,
+    alias: &str,
 ) -> std::io::Result<()> {
     let json = |stream: &mut TcpStream, value: serde_json::Value| {
         respond(stream, 200, "application/json", &value.to_string())
     };
     let mut desktop = lock(&shared.desktop);
+    if !alias.is_empty() && desktop.offer().is_none_or(|offer| offer.alias != alias) {
+        if method == "GET" && action == "state" {
+            if let Some((_, outcome)) = invite_history(&desktop)?
+                .iter()
+                .rev()
+                .find(|(previous, _)| previous == alias)
+            {
+                return json(stream, outcome.clone());
+            }
+            return json(stream, serde_json::json!({"state":"closed"}));
+        }
+        return json(
+            stream,
+            serde_json::json!({"ok":false,"message":language.pick("Invite closed.", "Convite encerrado.")}),
+        );
+    }
     match (method, action) {
         ("GET", "qr.png") => {
             let png = desktop
@@ -1243,6 +1566,21 @@ fn add_action<S: SecretStore>(
                     let shared_key = action == "approve"
                         && desktop.per_device_bucket_keys()
                         && desktop.last_grant_key() != Some(crate::BucketKey::Own);
+                    let mut decisions = invite_history(&desktop)?;
+                    if decisions.len() >= 64 {
+                        decisions.pop_front();
+                    }
+                    decisions.push_back((
+                        alias.to_string(),
+                        serde_json::json!({
+                            "state":"closed", "decision":action, "sharedKey":shared_key
+                        }),
+                    ));
+                    if let Some(path) = desktop.invite_history_path() {
+                        let temporary = path.with_extension("tmp");
+                        std::fs::write(&temporary, serde_json::to_vec(&decisions)?)?;
+                        std::fs::rename(temporary, path)?;
+                    }
                     serde_json::json!({ "ok": true, "sharedKey": shared_key })
                 }
                 Err(err) => {
@@ -1399,10 +1737,8 @@ fn create_from_form<S: SecretStore>(
         )
     } else {
         t(
-            "Next: Add device, on the next page or in the Satchel menu, brings in your phone or \
-             another computer. This folder syncs on its own every two minutes.",
-            "Próximo passo: Adicionar aparelho, na próxima página ou no menu do Satchel, traz o \
-             celular ou outro computador. Esta pasta sincroniza sozinha a cada dois minutos.",
+            "Next: Add device connects your phone or another computer. Keep the storage maintenance key as well: you need it with the recovery password to authorize a replacement administrator.",
+            "Próximo passo: Adicionar aparelho conecta o celular ou outro computador. Guarde também a chave de manutenção do armazenamento: você precisa dela e da senha de recuperação para autorizar outro administrador.",
         )
     };
     let base = format!("/{}/", shared.token);
@@ -1559,6 +1895,7 @@ fn form_page<S: SecretStore>(
         drop(desktop);
         return dashboard(shared, language, None);
     }
+    let client_file = desktop.google_client_file();
     let notice = match error {
         Some(message) => format!("<p class=\"error\" role=\"alert\">{}</p>", escape(message)),
         None => String::new(),
@@ -1620,6 +1957,7 @@ fn form_page<S: SecretStore>(
         &format!(
             "<h1>{title}</h1>
 <p class=\"lead\">{lead}</p>
+{drive_setup}
 <div class=\"choice\" role=\"group\" aria-label=\"{choice_label}\">
 <button type=\"button\" class=\"secondary\" data-open=\"create\" aria-controls=\"create\" aria-pressed=\"false\"><strong>{choose_create}</strong><span>{choose_create_hint}</span></button>
 <button type=\"button\" class=\"secondary\" data-open=\"join\" aria-controls=\"join\" aria-pressed=\"false\"><strong>{choose_join}</strong><span>{choose_join_hint}</span></button></div>
@@ -1678,6 +2016,13 @@ if(r.status===200){{const i=document.getElementById(b.dataset.target);i.value=aw
 finally{{b.disabled=false;b.textContent=label;}}}});}}
 </script>",
             choice_label = t("How to start", "Como começar"),
+            drive_setup = if crate::google::Registration::load(&client_file).is_some() {
+                let folder = folder_field("drive_folder", "", folder_example, PickFor::Synced);
+                format!("<section class=\"card\"><h2>Google Drive</h2><form method=\"post\" action=\"{base}drive/start\"><label for=\"drive_folder\">{}</label>{folder}<button>{}</button></form></section>",
+                    t("Folder to sync on this computer", "Pasta para sincronizar neste computador"), t("Connect Google Drive", "Conectar Google Drive"))
+            } else {
+                String::new()
+            },
             choose_create = t("This is my first device", "Este é o meu primeiro aparelho"),
             choose_create_hint = t(
                 "Create the repository and choose where the encrypted copies go.",

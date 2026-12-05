@@ -1,6 +1,4 @@
-use std::process::{Command, Stdio};
-use std::thread;
-use std::time::Duration;
+use std::process::Command;
 
 #[cfg(not(target_os = "macos"))]
 #[test]
@@ -21,6 +19,7 @@ fn tray_binary_does_not_start_without_a_display() {
 #[cfg(target_os = "macos")]
 #[test]
 fn tray_binary_follows_the_connected_display() {
+    use std::{process::Stdio, thread, time::Duration};
     let binary = env!("CARGO_BIN_EXE_satchel-desktop");
     let root = tempfile::tempdir().expect("temp");
     let service = format!(

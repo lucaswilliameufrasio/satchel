@@ -56,7 +56,7 @@ class GrantCatalog(
         } else {
             // With a folder, the mark runs a folder round so a download lands in it.
             NativeCatalog.syncFolder(
-                specPath,
+                chosen.grant(specPath),
                 chosen.tree,
                 chosen.manifest,
                 request.path,
@@ -69,7 +69,9 @@ class GrantCatalog(
 )
 
 /** A picked folder and the manifest file the app keeps for it, outside the folder. */
-class PhoneFolder(val tree: FolderTree, val manifest: String)
+class PhoneFolder(val tree: FolderTree, val manifest: String, val lane: String = "") {
+    fun grant(text: String): String = if (lane.isEmpty()) text else org.json.JSONObject(text).put("mirror_lane", lane).toString()
+}
 
 private class SessionMarks(
     private val listJson: () -> String,
@@ -105,6 +107,7 @@ private class SessionMarks(
                     devices = devices,
                     follow = saved[path] ?: inherited(path, listedFollow),
                     holders = parseHolders(holdersJson),
+                    folderId = if (item.has("folderId")) item.getString("folderId") else null,
                 ),
             )
         }
@@ -151,6 +154,7 @@ private fun followFrom(text: String): Follow {
 }
 
 object NativeCatalog {
+    external fun manageDevices(grant: String, remove: String): String
     init {
         System.loadLibrary("satchel_ffi")
     }
@@ -194,6 +198,8 @@ object NativeCatalog {
     external fun createFailure(): String
 
     external fun isMaintainer(grant: String): Boolean
+
+    external fun authorizePhone(grant: String, recovery: String, key: String, secret: String, cloudflare: String): String
 
     /** Offer JSON: `code`, `address`, `fingerprint`, `invite`. [bind] may be empty. */
     external fun holdStart(grant: String, bind: String): String

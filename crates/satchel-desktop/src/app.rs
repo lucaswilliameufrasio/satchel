@@ -393,6 +393,18 @@ impl Desktop {
         self.profile.as_ref()
     }
 
+    pub(crate) fn google_client_file(&self) -> PathBuf {
+        self.config_dir.join(crate::google::CLIENT_FILE)
+    }
+
+    pub(crate) fn invite_history_path(&self) -> Option<PathBuf> {
+        let device = self.profile()?.device_id.as_str();
+        Some(
+            self.config_dir
+                .join(format!("invite-decisions-{device}.json")),
+        )
+    }
+
     /// Record the one folder. A second call fails.
     pub fn create_profile(
         &mut self,
@@ -496,6 +508,67 @@ impl Desktop {
         Ok(CreatedProfile {
             recovery_password: made.recovery_password,
             protection: made.protection,
+        })
+    }
+
+    /// Initialize Drive, or reconnect to the existing encrypted files after
+    /// checking both Google access and the recovery password.
+    pub(crate) fn connect_drive(
+        &mut self,
+        store: &dyn SecretStore,
+        folder: PathBuf,
+        location: Location,
+        refresh_token: &str,
+        recovery: &str,
+    ) -> Result<CreatedProfile, Error> {
+        if self.profile.is_some() {
+            return Err(Error::ProfileExists);
+        }
+        let device_id = DeviceId::generate();
+        let exists = location.config_present()?;
+        let profile = Profile {
+            folders: vec![first_folder(folder)],
+            repository: self.config_dir.join("google-drive"),
+            device_id: device_id.clone(),
+            object_store: None,
+            kind: StorageKind::GoogleDrive,
+            role: if exists {
+                Role::Member
+            } else {
+                Role::Maintainer
+            },
+            name: profile::computer_name(),
+        };
+        profile::check_new(&self.config_dir, &profile)?;
+        if exists {
+            if recovery.is_empty() {
+                return Err(Error::NotTheRecovery);
+            }
+            satchel_core::verify_recovery_password(&location, recovery)
+                .map_err(|_| Error::NotTheRecovery)?;
+        } else if !recovery.is_empty() {
+            return Err(Error::Grant);
+        }
+        store.put(Account::GoogleRefreshToken, refresh_token)?;
+        let password = generate_recovery_password();
+        if exists {
+            store.put(Account::DeviceKeyPassword, &password)?;
+            let key = satchel_core::add_device_key(&location, recovery, &device_id, &password)?;
+            match profile::create_with(&self.config_dir, profile) {
+                Ok(profile) => self.profile = Some(profile),
+                Err(error) => {
+                    satchel_core::remove_device_key(&location, recovery, &key)?;
+                    return Err(error);
+                }
+            }
+        } else {
+            store.put(Account::RecoveryPassword, &password)?;
+            satchel_core::init(&location, &password, &device_id)?;
+            self.profile = Some(profile::create_with(&self.config_dir, profile)?);
+        }
+        Ok(CreatedProfile {
+            recovery_password: if exists { String::new() } else { password },
+            protection: SetupCheck::Unprotected,
         })
     }
 
@@ -664,7 +737,7 @@ impl Desktop {
             });
         };
         // A repository on a disk that is not connected is not an empty repository.
-        if profile.object_store.is_none() && !profile.repository.is_dir() {
+        if self.storage_is_local_folder() && !profile.repository.is_dir() {
             return Err(Error::Unreachable {
                 path: profile.repository.clone(),
             });
@@ -863,12 +936,11 @@ impl Desktop {
             .device_keys
             .as_ref()
             .and_then(|keys| keys.iter().find(|key| key.key_id == key_id))
-            .map(|key| key.device_id.as_str().to_string());
-        remove_device_key(&location, &recovery_password, key_id)?;
-        // Its own bucket key goes too. A device on the shared key has no IAM user,
-        // and removing a user that is not there counts as done.
-        if let (Some(device_id), Some((endpoint, access))) =
-            (device_id, self.key_admin_parts(store))
+            .map(|key| key.device_id.as_str().to_string())
+            .ok_or(Error::Grant)?;
+        // Keep the repository record until the provider confirms deletion.
+        // A network failure must leave the same device available for retry.
+        if let Some((endpoint, access)) = self.key_admin_parts(store)
             && let Some(object_store) = self
                 .profile
                 .as_ref()
@@ -886,10 +958,11 @@ impl Desktop {
                 cloudflare_token: &access.cloudflare_token,
             };
             match satchel_core::own_key_revoke(self.kind(), &admin, &user) {
-                None | Some(Ok(())) | Some(Err(satchel_core::Error::KeysDenied)) => {}
+                None | Some(Ok(())) => {}
                 Some(Err(err)) => return Err(err.into()),
             }
         }
+        remove_device_key(&location, &recovery_password, key_id)?;
         self.load_device_keys(store)
     }
 
@@ -979,12 +1052,17 @@ impl Desktop {
                         field: "access_key_id",
                     });
                 }
-                let limited = store
+                let existing = store
                     .get(Account::BucketCredential)?
                     .ok_or(Error::MissingSecret)?;
+                let existing: AccessKey =
+                    serde_json::from_str(&existing).map_err(|_| Error::MissingSecret)?;
+                if existing.access_key_id == pair.access_key_id {
+                    return Err(Error::DeviceKeySameAsMaintenance);
+                }
                 (
                     access_json(&pair.access_key_id, &pair.secret_access_key)?,
-                    limited,
+                    String::new(),
                 )
             }
             (Some(_), None) => {
@@ -1003,7 +1081,7 @@ impl Desktop {
                 .and_then(|client| client.catalog(location))
                 .map(|_| ())
         };
-        let recovery = open_with(&current);
+        let recovery = satchel_core::verify_recovery_password(&current, recovery_password);
         let maintained = match (&recovery, &profile.object_store) {
             (Ok(()), Some(_)) => {
                 let location = location_from(&profile, Some(&maintenance_json))?;
@@ -1016,7 +1094,11 @@ impl Desktop {
         maintained.map_err(|_| Error::MaintenanceRefused)?;
         store.put(Account::RecoveryPassword, recovery_password)?;
         store.put(Account::BucketCredential, &maintenance_json)?;
-        store.put(Account::PhoneCredential, &limited)?;
+        if limited.is_empty() {
+            store.delete(Account::PhoneCredential)?;
+        } else {
+            store.put(Account::PhoneCredential, &limited)?;
+        }
         profile.role = Role::Maintainer;
         profile::save(&self.config_dir, &profile)?;
         self.profile = Some(profile);
@@ -1145,9 +1227,9 @@ impl Desktop {
 
     /// True when the repository is a folder on this computer, which a phone cannot reach.
     pub fn storage_is_local_folder(&self) -> bool {
-        self.profile
-            .as_ref()
-            .is_some_and(|profile| profile.object_store.is_none())
+        self.profile.as_ref().is_some_and(|profile| {
+            profile.kind == StorageKind::Directory && profile.object_store.is_none()
+        })
     }
 
     /// Pull an approval in, if the joiner has passed the code check.
@@ -1198,8 +1280,14 @@ impl Desktop {
                 if maintenance.is_empty() {
                     return Err(Error::MissingSecret);
                 }
-                let Some(phone_secret) = store.get(Account::PhoneCredential)? else {
-                    return Err(Error::MissingPhoneCredential);
+                let phone_secret = match store.get(Account::PhoneCredential)? {
+                    Some(secret) => secret,
+                    None if profile.object_store.is_some()
+                        && store.get(Account::DeviceKeyPassword)?.is_some() =>
+                    {
+                        String::new()
+                    }
+                    None => return Err(Error::MissingPhoneCredential),
                 };
                 (recovery_password, phone_secret)
             }
@@ -1248,6 +1336,11 @@ impl Desktop {
                 }
                 Err(err) => eprintln!("satchel-desktop: device bucket key not issued: {err}"),
             }
+        }
+        if device_secret.is_empty() {
+            remove_device_key(&location, &recovery_password, &key_id)?;
+            self.deny_pending()?;
+            return Err(Error::MissingPhoneCredential);
         }
         let bucket_credential = phone_grant_secret(profile.object_store.as_ref(), &device_secret)?;
         let secrets = DeviceSecrets {
@@ -1314,7 +1407,15 @@ impl Desktop {
                         local_clock(*unix)
                     ),
                 });
-                if *unprotected {
+                if *unprotected && profile.kind == StorageKind::GoogleDrive {
+                    items.push(info(
+                        t(
+                            "Encrypted copies are in Google Drive.",
+                            "As cópias cifradas estão no Google Drive.",
+                        )
+                        .to_string(),
+                    ));
+                } else if *unprotected {
                     let place = storage_label(self.language, profile);
                     items.push(warn(match self.language {
                         Language::En => format!(
@@ -1513,19 +1614,19 @@ impl Desktop {
             let reachable = profile.object_store.is_some();
             items.push(item(
                 t("Add device…", "Adicionar aparelho…").to_string(),
-                self.may_add_devices(),
+                reachable || profile.kind == StorageKind::GoogleDrive,
                 TrayCommand::OpenAddDevice,
             ));
             if reachable && !self.may_add_devices() {
                 items.push(info(
                     t(
-                        "Devices are added on a main device",
-                        "Aparelhos se adicionam num aparelho principal",
+                        "Verify ownership here to add a device",
+                        "Confirme aqui que o armazenamento é seu para adicionar um aparelho",
                     )
                     .to_string(),
                 ));
             }
-            if !reachable {
+            if !reachable && profile.kind != StorageKind::GoogleDrive {
                 items.push(info(
                     t(
                         "Other devices can't reach a folder on this computer",
@@ -1621,6 +1722,7 @@ fn grouped(text: &str, size: usize) -> String {
 fn storage_label(language: Language, profile: &Profile) -> String {
     let name = match profile.kind {
         StorageKind::Directory => language.pick("Folder", "Pasta"),
+        StorageKind::GoogleDrive => return "Google Drive · Satchel".to_string(),
         StorageKind::S3 => "S3",
         StorageKind::R2 => "Cloudflare R2",
         StorageKind::B2 => "Backblaze B2",
@@ -1649,6 +1751,7 @@ fn forget_all(store: &dyn SecretStore) {
     let _ = store.delete(Account::PhoneCredential);
     let _ = store.delete(Account::DeviceKeyPassword);
     let _ = store.delete(Account::CloudflareToken);
+    let _ = store.delete(Account::GoogleRefreshToken);
 }
 
 #[derive(Deserialize)]
@@ -1781,6 +1884,14 @@ impl Desktop {
         let Some(profile) = self.profile.as_ref() else {
             return Err(Error::Profile);
         };
+        if profile.kind == StorageKind::GoogleDrive {
+            let registration = crate::google::Registration::load(&self.google_client_file())
+                .ok_or(Error::MissingSecret)?;
+            let token = store
+                .get(Account::GoogleRefreshToken)?
+                .ok_or(Error::MissingSecret)?;
+            return Ok(registration.location(&token));
+        }
         let Some(object_store) = profile.object_store.as_ref() else {
             return Ok(Location::Directory(profile.repository.clone()));
         };
@@ -1840,6 +1951,39 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reconnecting_to_drive_uses_a_revocable_device_key() {
+        let root = tempfile::tempdir().expect("workspace");
+        let repository = root.path().join("repository");
+        let folder = root.path().join("files");
+        std::fs::create_dir_all(&repository).unwrap();
+        std::fs::create_dir_all(&folder).unwrap();
+        let location = || Location::Directory(repository.clone());
+        let creator_store = crate::MemoryStore::default();
+        let mut creator = Desktop::open(root.path().join("creator")).unwrap();
+        let recovery = creator
+            .connect_drive(&creator_store, folder.clone(), location(), "test-token", "")
+            .unwrap()
+            .recovery_password;
+        drop(creator);
+        let store = crate::MemoryStore::default();
+        let mut second = Desktop::open(root.path().join("second")).unwrap();
+        assert!(
+            second
+                .connect_drive(&store, folder.clone(), location(), "another-token", "wrong")
+                .is_err()
+        );
+        assert!(store.get(Account::GoogleRefreshToken).unwrap().is_none());
+        second
+            .connect_drive(&store, folder, location(), "another-token", &recovery)
+            .unwrap();
+        assert_eq!(second.profile().unwrap().role, Role::Member);
+        assert!(store.get(Account::RecoveryPassword).unwrap().is_none());
+        let password = store.get(Account::DeviceKeyPassword).unwrap().unwrap();
+        assert!(satchel_core::verify_recovery_password(&location(), &password).is_err());
+        assert_ne!(password, recovery);
+    }
 
     #[test]
     fn the_clock_is_local_and_shows_the_date_only_for_an_earlier_day() {

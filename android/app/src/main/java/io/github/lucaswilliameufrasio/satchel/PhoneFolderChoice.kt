@@ -30,15 +30,17 @@ internal class FolderChoice(filesDir: File) {
         if (text.isEmpty()) {
             return null
         }
-        return Uri.parse(text)
+        return Uri.parse(text.substringBefore('\n'))
     }
 
-    fun choose(resolver: ContentResolver, uri: Uri) {
+    fun choose(resolver: ContentResolver, uri: Uri, lane: String = "") {
         val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         resolver.takePersistableUriPermission(uri, flags)
         val previous = read()
         manifest.delete()
-        uriFile.writeText(uri.toString())
+        val temporary = File(uriFile.parentFile, "folder-uri.tmp")
+        temporary.writeText("$uri\n$lane")
+        check(temporary.renameTo(uriFile))
         if (previous != null && previous != uri) {
             runCatching { resolver.releasePersistableUriPermission(previous, flags) }
         }
@@ -63,7 +65,8 @@ internal class FolderChoice(filesDir: File) {
         if (!held) {
             return null
         }
-        return PhoneFolder(SafTree(resolver, uri), manifest.absolutePath)
+        val lane = uriFile.readText().substringAfter('\n', "").trim()
+        return PhoneFolder(SafTree(resolver, uri), manifest.absolutePath, lane)
     }
 }
 
@@ -91,7 +94,7 @@ internal fun folderRound(grant: String, folder: PhoneFolder?, apelido: String, w
     if (folder == null) {
         return words.text(R.string.folder_lost)
     }
-    return folderRoundOn(grant, folder.tree, folder.manifest, apelido, words)
+    return folderRoundOn(folder.grant(grant), folder.tree, folder.manifest, apelido, words)
 }
 
 internal fun folderRoundOn(

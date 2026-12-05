@@ -78,6 +78,41 @@ fn split_url(url: &str) -> (String, String) {
     (host.to_string(), format!("/{path}"))
 }
 
+#[cfg(debug_assertions)]
+#[test]
+fn drive_setup_picks_up_a_google_desktop_client_without_restarting() {
+    let root = tempdir().expect("temp");
+    let desktop = Desktop::open(root.path()).expect("open");
+    let page = start_setup_page_with_picker(
+        Arc::new(Mutex::new(desktop)),
+        Arc::new(MemoryStore::default()),
+        None,
+    )
+    .expect("page");
+    let (host, base) = split_url(page.url());
+    let get_setup = || http_with(&host, &host, "GET", &base, "", "Accept-Language: en\r\n");
+    let initial = get_setup();
+    assert!(!initial.body.contains("google-oauth.json"));
+    assert!(!initial.body.contains("console.cloud.google.com"));
+
+    fs::write(
+        root.path().join("google-oauth.json"),
+        r#"{"installed":{"client_id":"test-desktop-client","client_secret":"test-fixture-secret"}}"#,
+    )
+    .expect("write test client");
+    let configured = get_setup();
+    assert!(configured.body.contains("Connect Google Drive"));
+    assert!(!configured.body.contains("test-fixture-secret"));
+    let start = http(
+        &host,
+        &host,
+        "POST",
+        &format!("{base}drive/start"),
+        &form(&[("drive_folder", root.path().to_str().expect("folder"))]),
+    );
+    assert_eq!(start.status, 303);
+}
+
 #[test]
 fn page_creates_and_joins_and_refuses_strangers() {
     let root = tempdir().expect("temp");
@@ -610,12 +645,48 @@ fn add_device_page_shows_the_invite_and_takes_the_decision() {
         assert!(Instant::now() < deadline, "no approval request arrived");
         thread::sleep(Duration::from_millis(30));
     }
-    let approved = http(&host, &host, "POST", &format!("{add}/approve"), "");
+    let stale = http(&host, &host, "POST", &format!("{add}/approve?expired"), "");
+    assert!(stale.body.contains("\"ok\":false"));
+    let approved = http(
+        &host,
+        &host,
+        "POST",
+        &format!("{add}/approve?{}", offer.alias),
+        "",
+    );
     assert!(approved.body.contains("\"ok\":true"), "{}", approved.body);
     let joined = joiner.join().expect("thread");
     assert!(joined.body.contains("Joined"), "{}", joined.body);
     let closed = http(&host, &host, "GET", &format!("{add}/state"), "");
     assert!(closed.body.contains("\"closed\""), "{}", closed.body);
+    let replay = http(
+        &host,
+        &host,
+        "GET",
+        &format!("{add}/state?{}", offer.alias),
+        "",
+    );
+    assert!(
+        replay.body.contains("\"decision\":\"approve\""),
+        "{}",
+        replay.body
+    );
+    let restarted = Desktop::open(root.path().join("config-first")).expect("reopen profile");
+    let restarted_page = start_setup_page_with_picker(
+        Arc::new(Mutex::new(restarted)),
+        Arc::clone(&first_store),
+        None,
+    )
+    .expect("new listener");
+    let (new_host, new_base) = split_url(restarted_page.url());
+    let persisted = http(
+        &new_host,
+        &new_host,
+        "GET",
+        &format!("{new_base}add/state?{}", offer.alias),
+        "",
+    );
+    assert_eq!(persisted.body, replay.body);
 
     // A second approval has nothing to approve, and says so in words.
     let again = http(&host, &host, "POST", &format!("{add}/approve"), "");

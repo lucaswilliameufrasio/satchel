@@ -7,6 +7,9 @@ rust-version.workspace = true
 description = "Desktop tray for one folder, the OS keystore, and device pairing."
 
 [dependencies]
+base64 = "0.22"
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "form", "json", "rustls"] }
+sha2 = "0.10"
 jiff = "0.2"
 rand = "0.10"
 satchel-core = { path = "../satchel-core" }

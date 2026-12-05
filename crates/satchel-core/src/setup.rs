@@ -88,7 +88,10 @@ impl StorageSetup {
                 )?;
                 Ok(Location::S3(store))
             }
-            StorageKind::WebDav | StorageKind::Sftp => Err(Error::UnsupportedStorage),
+            // Drive uses the platform's OAuth session, never S3 access keys.
+            StorageKind::GoogleDrive | StorageKind::WebDav | StorageKind::Sftp => {
+                Err(Error::UnsupportedStorage)
+            }
         }
     }
 }

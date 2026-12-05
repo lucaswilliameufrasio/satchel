@@ -75,5 +75,8 @@ class PhoneFolderDeviceTest {
         assertEquals("day one", File(second, "trip/day1.txt").readText())
         assertTrue(NativeCatalog.catalogGrant(grant).contains("\"new.txt\""))
         assertFalse(File(first, "a.txt").exists())
+        assertTrue(File(root, "repository").renameTo(File(root, "unavailable-repository")))
+        assertTrue(runCatching { NativeCatalog.catalogGrant(grant) }.isFailure)
+        assertEquals("alpha", downloadedFiles(root).single { it.name == "a.txt" }.readText())
     }
 }

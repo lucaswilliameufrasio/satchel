@@ -101,7 +101,58 @@ fn desktop_publishes_and_the_phone_reads_metadata_only() {
     if let Ok(path) = std::env::var("FLOCI_PHONE_SPEC")
         && !path.is_empty()
     {
-        write_phone_spec(Path::new(&path), &bucket, endpoint);
+        let serial = std::env::var("FLOCI_ANDROID_SERIAL").ok();
+        let phone_endpoint = if serial.is_some() {
+            endpoint.to_owned()
+        } else {
+            endpoint.replace("127.0.0.1", "10.0.2.2")
+        };
+        write_phone_spec(Path::new(&path), &bucket, &phone_endpoint);
+        if let Some(serial) = serial {
+            let port = format!(
+                "tcp:{}",
+                endpoint.rsplit_once(':').expect("endpoint port").1
+            );
+            assert!(
+                Command::new("adb")
+                    .args(["-s", &serial, "reverse", &port, &port])
+                    .status()
+                    .expect("adb reverse")
+                    .success()
+            );
+            let package = "io.github.lucaswilliameufrasio.satchel";
+            let remote = format!("/data/user/0/{package}/cache/shared-test-spec.json");
+            let saved = Command::new("adb")
+                .args([
+                    "-s",
+                    &serial,
+                    "shell",
+                    "run-as",
+                    package,
+                    "sh",
+                    "-c",
+                    &format!("'cat > {remote}'"),
+                ])
+                .stdin(fs::File::open(path).expect("fixture spec"))
+                .status()
+                .expect("adb");
+            assert!(saved.success());
+            let result = Command::new("adb").args(["-s", &serial, "shell", "am", "instrument", "-w", "-e", "storeSpec", &remote,
+                "io.github.lucaswilliameufrasio.satchel.test/androidx.test.runner.AndroidJUnitRunner"]).output().expect("instrument");
+            let report = String::from_utf8_lossy(&result.stdout);
+            assert!(
+                Command::new("adb")
+                    .args(["-s", &serial, "reverse", "--remove", &port])
+                    .status()
+                    .expect("release adb reverse")
+                    .success()
+            );
+            assert!(
+                result.status.success() && report.contains("OK (") && !report.contains("FAILURES"),
+                "{report}"
+            );
+            println!("{report}");
+        }
     }
 }
 
@@ -301,10 +352,9 @@ fn s3_location(bucket: &str, endpoint: &str) -> Location {
 }
 
 fn write_phone_spec(path: &Path, bucket: &str, endpoint: &str) {
-    let phone_endpoint = endpoint.replace("127.0.0.1", "10.0.2.2");
     let body = serde_json::json!({
         "bucket": bucket,
-        "endpoint": phone_endpoint,
+        "endpoint": endpoint,
         "region": "us-east-1",
         "prefix": "repo",
         "access_key_id": ACCESS_KEY,
@@ -359,7 +409,12 @@ fn assert_key_names(endpoint: &str, bucket: &str, root: &Path) {
         let text = fs::read_to_string(&dest).expect("key json");
         let value: serde_json::Value = serde_json::from_str(&text).expect("parse key");
         let hostname = value["hostname"].as_str().expect("hostname").to_string();
-        assert_eq!(value["username"].as_str(), Some(hostname.as_str()));
+        let username = if hostname == DESKTOP {
+            "satchel-recovery"
+        } else {
+            &hostname
+        };
+        assert_eq!(value["username"].as_str(), Some(username));
         names.push(hostname);
     }
     names.sort();

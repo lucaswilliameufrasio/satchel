@@ -7,6 +7,8 @@ use crate::Error;
 pub enum StorageKind {
     /// A local directory. It has no object versioning.
     Directory,
+    /// Google Drive with per-device Google authorization.
+    GoogleDrive,
     /// Amazon S3 or another S3-compatible API that reports versioning.
     S3,
     /// Cloudflare R2.
@@ -49,9 +51,10 @@ pub fn check_setup(
     lifecycle_deletes_objects: bool,
 ) -> Result<SetupCheck, Error> {
     match kind {
-        StorageKind::Directory | StorageKind::WebDav | StorageKind::Sftp => {
-            Ok(SetupCheck::Unprotected)
-        }
+        StorageKind::Directory
+        | StorageKind::GoogleDrive
+        | StorageKind::WebDav
+        | StorageKind::Sftp => Ok(SetupCheck::Unprotected),
         // R2 has no object versioning: like a folder it warns, and a lifecycle
         // rule that deletes objects still refuses, because it would eat the repository.
         StorageKind::R2 => {

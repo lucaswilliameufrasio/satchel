@@ -22,6 +22,7 @@ pub use error::Error;
 pub use format::{
     DeviceId, DeviceKeyRecord, Location, S3Store, add_device_key, backup_directory,
     change_recovery_password, init, list_other_device_keys, remove_device_key,
+    verify_recovery_password,
 };
 pub use iam::{
     DeviceBucketKey, KeyAdmin, device_bucket_key_exists, device_key_user, iam_endpoint,

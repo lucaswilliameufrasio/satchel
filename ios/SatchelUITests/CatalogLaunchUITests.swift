@@ -22,7 +22,7 @@ private struct Lang {
         name: "pt",
         view: "Ver",
         downloadNow: "Baixar agora",
-        catalog: "Catálogo",
+        catalog: "Arquivos",
         datePattern: "\\d{2}/\\d{2}/\\d{4} \\d{2}:\\d{2}",
         oneSent: "1 mudança enviada",
         upToDate: "Em dia.",
@@ -37,7 +37,7 @@ private struct Lang {
         name: "en",
         view: "View",
         downloadNow: "Download now",
-        catalog: "Catalog",
+        catalog: "Files",
         datePattern: "\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}",
         oneSent: "1 change sent",
         upToDate: "Up to date.",
@@ -180,6 +180,12 @@ final class CatalogLaunchUITests: XCTestCase {
         }
     }
 
+    private func openDevices(_ app: XCUIApplication) {
+        let button = app.buttons["manage-devices"]
+        XCTAssertTrue(button.waitForExistence(timeout: 60))
+        button.tap()
+    }
+
     /// Needs a clean install: the phone must not already hold a repository.
     func testCreateFolderRepositoryShowsTheRecoveryPasswordOnceThenTheInvite() throws {
         let app = XCUIApplication()
@@ -200,6 +206,7 @@ final class CatalogLaunchUITests: XCTestCase {
         let range = NSRange(shown.startIndex..<shown.endIndex, in: shown)
         XCTAssertNotNil(hex.firstMatch(in: shown, range: range))
         app.descendants(matching: .any)["recovery-done"].tap()
+        openDevices(app)
         let invite = app.descendants(matching: .any)["show-invite"]
         XCTAssertTrue(invite.waitForExistence(timeout: 60), "invite card did not appear")
         XCTAssertFalse(app.descendants(matching: .any)["create-repository"].exists)
@@ -229,6 +236,7 @@ final class CatalogLaunchUITests: XCTestCase {
         let old = first.label.replacingOccurrences(of: " ", with: "")
         app.descendants(matching: .any)["recovery-done"].tap()
 
+        openDevices(app)
         let change = app.descendants(matching: .any)["change-recovery"]
         XCTAssertTrue(change.waitForExistence(timeout: 60), "change card did not appear")
         change.tap()
@@ -243,13 +251,13 @@ final class CatalogLaunchUITests: XCTestCase {
         proof("recovery-changed \(old.prefix(4))… -> \(fresh.prefix(4))…")
         app.descendants(matching: .any)["recovery-done"].tap()
         // The catalog opens again with the new grant from the Keychain, and the password is gone.
-        XCTAssertTrue(app.descendants(matching: .any)["show-invite"].waitForExistence(timeout: 60))
+        XCTAssertTrue(app.descendants(matching: .any)["manage-devices"].waitForExistence(timeout: 60))
         XCTAssertFalse(app.descendants(matching: .any)["recovery-password"].exists)
 
         // A relaunch without reset still opens: the Keychain holds the new grant, nothing is pending.
         app.terminate()
         launch(app, .portuguese, [])
-        XCTAssertTrue(app.descendants(matching: .any)["show-invite"].waitForExistence(timeout: 60))
+        XCTAssertTrue(app.descendants(matching: .any)["manage-devices"].waitForExistence(timeout: 60))
     }
 
     /// The system folder picker runs in another process, so the simulator build takes a
@@ -292,6 +300,10 @@ final class CatalogLaunchUITests: XCTestCase {
         waitForExpectations(timeout: 60)
         proof("folder-second-round \(card.label)")
         capture(name: "folder-\(lang.name)", text: card.label)
+        app.buttons["offline-files"].tap()
+        let localFile = app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "hello.txt")).firstMatch
+        XCTAssertTrue(localFile.waitForExistence(timeout: 10))
+        localFile.tap()
     }
 
     /// The Files app shows the catalog under Satchel and opens a file from it.
@@ -350,10 +362,10 @@ final class CatalogLaunchUITests: XCTestCase {
         launch(app, .portuguese, ["-satchel-reset"])
         XCTAssertTrue(app.descendants(matching: .any)["create-repository"].waitForExistence(timeout: 60))
         app.descendants(matching: .any)["create-repository"].tap()
-        let r2 = app.descendants(matching: .any)["storage-r2"]
-        XCTAssertTrue(r2.waitForExistence(timeout: 10))
-        r2.tap()
-        XCTAssertTrue(r2.isSelected)
+        let s3 = app.descendants(matching: .any)["storage-s3"]
+        XCTAssertTrue(s3.waitForExistence(timeout: 10))
+        s3.tap()
+        XCTAssertTrue(s3.isSelected)
         let submit = app.descendants(matching: .any)["create-submit"]
         XCTAssertFalse(submit.isEnabled, "incomplete object fields must not enable Criar")
 
@@ -377,10 +389,7 @@ final class CatalogLaunchUITests: XCTestCase {
         // Same form, a bucket that keeps versions.
         let bucket = app.textFields["Bucket"]
         bucket.tap()
-        bucket.press(forDuration: 1.0)
-        if app.menuItems["Select All"].waitForExistence(timeout: 3) {
-            app.menuItems["Select All"].tap()
-        }
+        bucket.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "ios-unprotected".count))
         bucket.typeText("ios-protected")
         XCTAssertTrue(submit.waitForExistence(timeout: 5))
         submit.tap()
@@ -388,7 +397,7 @@ final class CatalogLaunchUITests: XCTestCase {
         XCTAssertTrue(password.waitForExistence(timeout: 60), "recovery password did not appear on a protected bucket")
         XCTAssertEqual(password.label.replacingOccurrences(of: " ", with: "").count, 64)
         app.descendants(matching: .any)["recovery-done"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["show-invite"].waitForExistence(timeout: 60))
+        XCTAssertTrue(app.descendants(matching: .any)["manage-devices"].waitForExistence(timeout: 60))
         proof("object storage created prefix \(prefix)")
     }
 
@@ -429,6 +438,7 @@ final class CatalogLaunchUITests: XCTestCase {
         XCTAssertTrue(password.waitForExistence(timeout: 60))
         capture(name: "journey-04-recovery", text: "")
         app.descendants(matching: .any)["recovery-done"].tap()
+        openDevices(app)
         let invite = app.descendants(matching: .any)["show-invite"]
         XCTAssertTrue(invite.waitForExistence(timeout: 60))
         XCTAssertFalse(app.descendants(matching: .any)["sample-note"].exists)

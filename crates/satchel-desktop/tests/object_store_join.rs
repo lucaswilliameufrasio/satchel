@@ -171,11 +171,11 @@ fn second_desktop_joins_a_bucket_and_both_sync() {
         .iter()
         .find(|item| item.label == "Add device…")
         .expect("add device row");
-    assert!(!add.enabled);
+    assert!(add.enabled);
     assert!(
         view.items
             .iter()
-            .any(|item| item.label == "Devices are added on a main device")
+            .any(|item| item.label == "Verify ownership here to add a device")
     );
     assert!(matches!(
         second.open_add_device(ListenConfig {

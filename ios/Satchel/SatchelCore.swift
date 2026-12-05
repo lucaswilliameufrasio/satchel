@@ -41,6 +41,12 @@ private func satchelCreateFailure() -> UnsafeMutablePointer<CChar>?
 @_silgen_name("satchel_is_maintainer")
 private func satchelIsMaintainer(_ grant: UnsafePointer<CChar>) -> Int32
 
+@_silgen_name("satchel_authorize_phone")
+private func satchelAuthorizePhone(_ grant: UnsafePointer<CChar>, _ recovery: UnsafePointer<CChar>, _ key: UnsafePointer<CChar>, _ secret: UnsafePointer<CChar>, _ token: UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>?
+
+@_silgen_name("satchel_manage_devices")
+private func satchelManageDevices(_ grant: UnsafePointer<CChar>, _ remove: UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>?
+
 @_silgen_name("satchel_recovery_prepare")
 private func satchelRecoveryPrepare(_ grant: UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>?
 
@@ -148,6 +154,7 @@ struct DeviceCard: Equatable {
 }
 
 struct CatalogRow: Identifiable, Equatable {
+    var folderId: String? = nil
     let path: String
     let isDirectory: Bool
     let size: Int64
@@ -315,6 +322,21 @@ enum SatchelCore {
 
     static func isMaintainer(grant: String) -> Bool {
         grant.withCString { satchelIsMaintainer($0) == 1 }
+    }
+
+    static func authorizePhone(grant: String, recovery: String, key: String, secret: String, token: String) -> String? {
+        takeString(satchelAuthorizePhone(grant, recovery, key, secret, token))
+    }
+
+    struct RemovableDevice: Decodable, Identifiable {
+        let id: String
+        let key: String
+        let name: String
+    }
+
+    static func manageDevices(grant: String, remove: String) -> [RemovableDevice]? {
+        guard let json = takeString(satchelManageDevices(grant, remove)) else { return nil }
+        return try? JSONDecoder().decode([RemovableDevice].self, from: Data(json.utf8))
     }
 
     /// Offer JSON, or nil when this device cannot show an invite.
@@ -546,6 +568,7 @@ enum SatchelCore {
             let holders = deviceCards(item["holders"])
             rows.append(
                 CatalogRow(
+                    folderId: item["folderId"] as? String,
                     path: path,
                     isDirectory: directory,
                     size: size,

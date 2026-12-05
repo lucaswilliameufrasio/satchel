@@ -94,14 +94,59 @@ pub enum Location {
     Directory(PathBuf),
     /// An S3-compatible bucket reached through OpenDAL.
     S3(S3Store),
+    /// An app-owned folder in the signed-in user's Google Drive. OAuth tokens
+    /// belong to this device and must never be included in a pairing grant.
+    GoogleDrive {
+        /// A stable directory dedicated to this repository.
+        root: String,
+        /// Offline OAuth grant; OpenDAL renews access during long syncs.
+        refresh_token: String,
+        /// Registered desktop OAuth application.
+        client_id: String,
+        /// Google requires the desktop application's secret for refresh.
+        client_secret: String,
+    },
+    /// Google access token obtained from the platform's account service.
+    GoogleDriveSession {
+        /// Device-local, short-lived credential.
+        access_token: String,
+    },
 }
 
 impl Location {
     pub(crate) fn backend_options(&self) -> Result<BackendOptions, Error> {
         match self {
+            Self::GoogleDriveSession { access_token } => {
+                require_text("access_token", access_token)?;
+                Ok(BackendOptions::default()
+                    .repository("opendal:gdrive")
+                    .options(BTreeMap::from([
+                        ("root".to_string(), "/Satchel".to_string()),
+                        ("access_token".to_string(), access_token.clone()),
+                    ])))
+            }
             Self::Directory(path) => {
                 let text = path_text(path)?;
                 Ok(BackendOptions::default().repository(text))
+            }
+            Self::GoogleDrive {
+                root,
+                refresh_token,
+                client_id,
+                client_secret,
+            } => {
+                require_text("root", root.trim_matches('/'))?;
+                require_text("refresh_token", refresh_token)?;
+                require_text("client_id", client_id)?;
+                // Installed iOS clients are public PKCE clients and have no secret.
+                Ok(BackendOptions::default()
+                    .repository("opendal:gdrive")
+                    .options(BTreeMap::from([
+                        ("root".to_string(), root.clone()),
+                        ("refresh_token".to_string(), refresh_token.clone()),
+                        ("client_id".to_string(), client_id.clone()),
+                        ("client_secret".to_string(), client_secret.clone()),
+                    ])))
             }
             Self::S3(store) => {
                 let mut options = BTreeMap::new();
@@ -127,6 +172,17 @@ impl Location {
     pub fn config_present(&self) -> Result<bool, Error> {
         match self {
             Self::Directory(path) => Ok(path.join("config").is_file()),
+            Self::GoogleDrive { .. } | Self::GoogleDriveSession { .. } => {
+                let backends = self
+                    .backend_options()?
+                    .to_backends()
+                    .map_err(Error::repository)?;
+                let configs = backends
+                    .repository()
+                    .list(rustic_core::FileType::Config)
+                    .map_err(Error::repository)?;
+                Ok(!configs.is_empty())
+            }
             Self::S3(store) => {
                 let key = if store.prefix.is_empty() {
                     "config".to_string()
@@ -159,6 +215,21 @@ pub struct DeviceKeyRecord {
 pub fn init(location: &Location, password: &str, device_id: &DeviceId) -> Result<(), Error> {
     require_password(password)?;
     open_new(location, password, device_id)?;
+    Ok(())
+}
+
+const RECOVERY_KEY_USER: &str = "satchel-recovery";
+
+/// Verify the credential belongs to a recovery key before granting administration.
+/// Older keys carry only a device id; an existing administrator can rotate
+/// its saved recovery password to create a distinguishable key.
+pub fn verify_recovery_password(location: &Location, password: &str) -> Result<(), Error> {
+    let repo = open_unlocked(location, password)?;
+    let id = repo.key_id().ok_or(Error::CurrentKey)?;
+    let key = repo.get_file::<KeyFile>(&id).map_err(Error::repository)?;
+    if key.username.as_deref() != Some(RECOVERY_KEY_USER) {
+        return Err(Error::NotRecoveryKey);
+    }
     Ok(())
 }
 
@@ -262,10 +333,9 @@ pub fn change_recovery_password(
         .get_file::<KeyFile>(&old_id)
         .map_err(Error::repository)?;
     let hostname = old_file.hostname.clone();
-    let username = old_file.username.clone();
     let options = KeyOptions::default()
         .hostname(hostname)
-        .username(username)
+        .username(Some(RECOVERY_KEY_USER.to_owned()))
         .with_created(false);
     let new_id = repo
         .add_key(new_password, &options)
@@ -298,6 +368,9 @@ pub fn list_other_device_keys(
             continue;
         }
         let file = repo.get_file::<KeyFile>(&id).map_err(Error::repository)?;
+        if file.username.as_deref() == Some(RECOVERY_KEY_USER) {
+            continue;
+        }
         let Some(hostname) = file.hostname else {
             continue;
         };
@@ -370,7 +443,7 @@ fn open_new(location: &Location, password: &str, device_id: &DeviceId) -> Result
         .map_err(Error::repository)?;
     let key = KeyOptions::default()
         .hostname(Some(device_id.as_str().to_string()))
-        .username(Some(device_id.as_str().to_string()))
+        .username(Some(RECOVERY_KEY_USER.to_owned()))
         .with_created(false);
     let _repository = Repository::new(&repository_options(), &backends)
         .map_err(Error::repository)?

@@ -1,12 +1,77 @@
 import Combine
 import Foundation
 import Security
+import AuthenticationServices
+import CryptoKit
+import UIKit
+
+@MainActor
+private final class DriveConsent: NSObject, ASWebAuthenticationPresentationContextProviding {
+    static var clientID: String? {
+        guard let id = Bundle.main.object(forInfoDictionaryKey: "SatchelGoogleClientID") as? String,
+              id.hasSuffix(".apps.googleusercontent.com") else { return nil }
+        return id
+    }
+    private var session: ASWebAuthenticationSession?
+    private let window: UIWindow
+    init(window: UIWindow) { self.window = window }
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor { window }
+
+    private static func base64(_ data: Data) -> String {
+        data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+    }
+
+    func credential() async -> String? {
+        guard let id = Self.clientID else { return nil }
+        let scheme = id.components(separatedBy: ".").reversed().joined(separator: ".")
+        let redirect = "\(scheme):/oauth2redirect"
+        let state = UUID().uuidString
+        var random = [UInt8](repeating: 0, count: 32)
+        guard SecRandomCopyBytes(kSecRandomDefault, random.count, &random) == errSecSuccess else { return nil }
+        let verifier = Self.base64(Data(random))
+        let challenge = Self.base64(Data(SHA256.hash(data: Data(verifier.utf8))))
+        var auth = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
+        auth.queryItems = ["client_id": id, "redirect_uri": redirect, "response_type": "code", "scope": "https://www.googleapis.com/auth/drive.file", "state": state, "code_challenge": challenge, "code_challenge_method": "S256", "access_type": "offline", "prompt": "select_account consent"].map { URLQueryItem(name: $0.key, value: $0.value) }
+        guard let url = auth.url else { return nil }
+        let callback: URL? = await withCheckedContinuation { continuation in
+            let session = ASWebAuthenticationSession(url: url, callbackURLScheme: scheme) { url, _ in continuation.resume(returning: url) }
+            self.session = session
+            session.presentationContextProvider = self
+            if !session.start() { continuation.resume(returning: nil) }
+        }
+        session = nil
+        guard let callback, callback.scheme == scheme, callback.path == "/oauth2redirect",
+              let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems,
+              items.first(where: { $0.name == "state" })?.value == state,
+              let code = items.first(where: { $0.name == "code" })?.value else { return nil }
+        var request = URLRequest(url: URL(string: "https://oauth2.googleapis.com/token")!)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        var body = URLComponents()
+        body.queryItems = ["client_id": id, "code": code, "code_verifier": verifier, "redirect_uri": redirect, "grant_type": "authorization_code"].map { URLQueryItem(name: $0.key, value: $0.value) }
+        request.httpBody = body.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B").data(using: .utf8)
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let tokens = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let refresh = tokens["refresh_token"] as? String,
+              let credential = try? JSONSerialization.data(withJSONObject: ["refresh_token": refresh, "client_id": id]) else { return nil }
+        return String(data: credential, encoding: .utf8)
+    }
+}
 
 @MainActor
 final class PhoneModel: ObservableObject {
+    static var googleAvailable: Bool { DriveConsent.clientID != nil }
+    var usesDrive: Bool {
+        guard let grant = GrantVault.read(), let fields = try? JSONSerialization.jsonObject(with: Data(grant.utf8)) as? [String: Any] else { return false }
+        return fields["kind"] as? String == "gdrive"
+    }
     enum Screen {
         case loading
         case failed
+        case authorizing
+        case inviteFailed
+        case inviteResult(String)
         case ready(rows: [CatalogRow], busy: Bool)
         case file(path: String, rows: [CatalogRow], busy: Bool)
         case pairing(
@@ -223,11 +288,11 @@ final class PhoneModel: ObservableObject {
     }
 
     /// Remember the folder the picker returned and run a first round.
-    func chooseFolder(_ url: URL) {
+    func chooseFolder(_ url: URL, lane: String = "") {
         if folderBusy {
             return
         }
-        if folder.save(url) {
+        if folder.save(url, lane: lane) {
             folderName = url.lastPathComponent
             syncFolder()
         } else {
@@ -382,6 +447,10 @@ final class PhoneModel: ObservableObject {
         screen = .creating(CreateDraft())
     }
 
+    func showRestore() {
+        screen = .creating(CreateDraft(storage: "s3", recoveryPassword: ""))
+    }
+
     func update(_ draft: CreateDraft) {
         guard case .creating = screen else {
             return
@@ -403,11 +472,24 @@ final class PhoneModel: ObservableObject {
         let directory = (PhoneModel.sharedContainer ?? supportURL)
             .appendingPathComponent("repository", isDirectory: true).path
         Task {
+            var credential = ""
+            if draft.storage == "gdrive" {
+                guard let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).flatMap(\.windows).first(where: \.isKeyWindow),
+                      let consent = await DriveConsent(window: window).credential() else {
+                    var failed = draft
+                    failed.failed = true
+                    failed.reason = "google"
+                    screen = .creating(failed)
+                    return
+                }
+                credential = consent
+            }
+            let googleCredential = credential
             let made = await Task.detached { () -> (password: String, stored: Bool)? in
                 guard let id = deviceId(at: deviceFile) else {
                     return nil
                 }
-                let spec = draft.specJSON(directory: directory, deviceId: id)
+                let spec = draft.specJSON(directory: directory, deviceId: id, googleCredential: googleCredential)
                 guard let created = SatchelCore.createRepository(spec: spec, work: work),
                       let split = created.firstIndex(of: "\n")
                 else {
@@ -418,6 +500,17 @@ final class PhoneModel: ObservableObject {
                 return (password, GrantVault.write(grant))
             }.value
             if let made {
+                if draft.recoveryPassword != nil {
+                    if made.stored {
+                        openCatalog()
+                    } else {
+                        var failed = draft
+                        failed.failed = true
+                        failed.reason = "restore_vault"
+                        screen = .creating(failed)
+                    }
+                    return
+                }
                 var note: String?
                 if !made.stored {
                     note = String(localized: "The repository was created, but this device couldn't keep the grant in the Keychain. Save the password below now: without it and without the grant, this device can't open it again.", bundle: .copy, locale: .copy)
@@ -436,7 +529,12 @@ final class PhoneModel: ObservableObject {
     }
 
     func showInvite() {
+        if !canInvite {
+            screen = .authorizing
+            return
+        }
         let grant = GrantVault.read() ?? ""
+        screen = .loading
         Task {
             let started = await Task.detached { () -> (HoldOffer, Data?)? in
                 guard let offer = SatchelCore.holdStart(grant: grant, bind: "") else {
@@ -454,6 +552,8 @@ final class PhoneModel: ObservableObject {
                         failed: false
                     )
                 )
+            } else {
+                screen = .inviteFailed
             }
         }
     }
@@ -473,7 +573,7 @@ final class PhoneModel: ObservableObject {
             current.approval = approval
             screen = .holding(current)
         case .ended:
-            openCatalog()
+            screen = .inviteResult(String(localized: "The invite ended. Check the other device before starting a new invite.", bundle: .copy, locale: .copy))
         }
     }
 
@@ -490,11 +590,9 @@ final class PhoneModel: ObservableObject {
                 SatchelCore.holdDecide(grant: grant, approve: approve)
             }.value
             if done {
-                openCatalog()
-            } else if case .holding(var again) = screen {
-                again.busy = false
-                again.failed = true
-                screen = .holding(again)
+                screen = .inviteResult(approve ? String(localized: "Approved. On the other device, check that your files appear.", bundle: .copy, locale: .copy) : String(localized: "Request denied. This invite is closed.", bundle: .copy, locale: .copy))
+            } else {
+                screen = .inviteResult(String(localized: "The invite ended. Check the other device before starting a new invite.", bundle: .copy, locale: .copy))
             }
         }
     }
@@ -599,6 +697,9 @@ final class PhoneModel: ObservableObject {
             }.value
             if let opened {
                 screen = .ready(rows: opened, busy: false)
+            } else if GrantVault.read() != nil {
+                // Approval finished; retry loading the files without pairing again.
+                screen = .failed
             } else {
                 screen = .pairing(
                     address: trimmedAddress,
@@ -672,6 +773,7 @@ final class PhoneModel: ObservableObject {
 
 struct CreateDraft: Equatable {
     var storage: String = "folder"
+    var recoveryPassword: String?
     var endpoint: String = ""
     var bucket: String = ""
     var region: String = ""
@@ -687,6 +789,11 @@ struct CreateDraft: Equatable {
     var reason: String = ""
 
     var complete: Bool {
+        if storage == "gdrive" { return recoveryPassword?.isEmpty != true }
+        if let recoveryPassword {
+            let required = storage == "folder" ? [recoveryPassword] : [recoveryPassword, endpoint, bucket, region, accessKeyId, secretAccessKey]
+            return required.allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        }
         if storage == "folder" {
             return true
         }
@@ -701,9 +808,12 @@ struct CreateDraft: Equatable {
             != deviceAccessKeyId.trimmingCharacters(in: .whitespaces)
     }
 
-    func specJSON(directory: String, deviceId: String) -> String {
+    func specJSON(directory: String, deviceId: String, googleCredential: String = "") -> String {
         var object: [String: String] = ["kind": storage, "device_id": deviceId]
-        if storage == "folder" {
+        object["recovery_password"] = recoveryPassword
+        if storage == "gdrive" {
+            object["access_token"] = googleCredential
+        } else if storage == "folder" {
             object["directory"] = directory
         } else {
             object["endpoint"] = endpoint.trimmingCharacters(in: .whitespaces)
@@ -796,11 +906,7 @@ private func joinAndOpen(
     guard GrantVault.write(stored) else {
         return nil
     }
-    let rows = SatchelCore.catalogGrant(specPath: stored)
-    if rows == nil {
-        GrantVault.clear()
-    }
-    return rows
+    return SatchelCore.catalogGrant(specPath: stored)
 }
 
 private func applyFollow(
@@ -842,10 +948,14 @@ private func applyFollow(
 /// backup. Picking another folder drops the manifest: the old folder's files are
 /// not deletions in the new one.
 struct FolderStore: Sendable {
+    private struct Choice: Codable {
+        let bookmark: Data
+        let lane: String
+    }
     let bookmarkURL: URL
     let manifestURL: URL
 
-    func save(_ url: URL) -> Bool {
+    func save(_ url: URL, lane: String = "") -> Bool {
         let scoped = url.startAccessingSecurityScopedResource()
         defer {
             if scoped {
@@ -853,7 +963,8 @@ struct FolderStore: Sendable {
             }
         }
         guard let data = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil),
-              (try? data.write(to: bookmarkURL, options: .atomic)) != nil
+              let choice = try? PropertyListEncoder().encode(Choice(bookmark: data, lane: lane)),
+              (try? choice.write(to: bookmarkURL, options: .atomic)) != nil
         else {
             return false
         }
@@ -866,13 +977,14 @@ struct FolderStore: Sendable {
         guard let data = try? Data(contentsOf: bookmarkURL) else {
             return nil
         }
+        let choice = try? PropertyListDecoder().decode(Choice.self, from: data)
         var stale = false
-        guard let url = try? URL(resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: &stale)
+        guard let url = try? URL(resolvingBookmarkData: choice?.bookmark ?? data, options: [], relativeTo: nil, bookmarkDataIsStale: &stale)
         else {
             return nil
         }
         if stale, let fresh = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) {
-            try? fresh.write(to: bookmarkURL, options: .atomic)
+            try? PropertyListEncoder().encode(Choice(bookmark: fresh, lane: choice?.lane ?? "")).write(to: bookmarkURL, options: .atomic)
         }
         return url
     }
@@ -892,8 +1004,16 @@ struct FolderStore: Sendable {
             at: manifestURL.deletingLastPathComponent(),
             withIntermediateDirectories: true
         )
+        var selectedGrant = grant
+        if let data = try? Data(contentsOf: bookmarkURL),
+           let choice = try? PropertyListDecoder().decode(Choice.self, from: data), !choice.lane.isEmpty {
+            guard var doc = try? JSONSerialization.jsonObject(with: Data(grant.utf8)) as? [String: Any] else { return folderLost }
+            doc["mirror_lane"] = choice.lane
+            guard let encoded = try? JSONSerialization.data(withJSONObject: doc), let text = String(data: encoded, encoding: .utf8) else { return folderLost }
+            selectedGrant = text
+        }
         let report = SatchelCore.syncFolder(
-            grant: grant,
+            grant: selectedGrant,
             folder: url.path,
             manifest: manifestURL.path,
             path: mark?.0 ?? "",

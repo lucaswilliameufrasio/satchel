@@ -22,6 +22,8 @@ pub enum Account {
     /// A Cloudflare API token that may create tokens, for one R2 key per device.
     /// Only a main device of an R2 repository holds one, and only when it was given.
     CloudflareToken,
+    /// Refresh token from this device's Google consent screen.
+    GoogleRefreshToken,
 }
 
 impl Account {
@@ -33,6 +35,7 @@ impl Account {
             Self::PhoneCredential => "phone-credential",
             Self::DeviceKeyPassword => "device-key-password",
             Self::CloudflareToken => "cloudflare-token",
+            Self::GoogleRefreshToken => "google-drive-refresh-token",
         }
     }
 }

@@ -23,6 +23,10 @@ pub enum Error {
     #[error("the open key cannot be removed")]
     CurrentKey,
 
+    /// A device key cannot authorize a new administrator.
+    #[error("a recovery key is required")]
+    NotRecoveryKey,
+
     /// A required storage field is empty.
     #[error("storage field `{field}` is empty")]
     EmptyField {

@@ -44,7 +44,7 @@ internal class SecureGrant(
         }
     }
 
-    override fun write(text: String) {
+    override fun write(text: String): Unit = synchronized(writeLock) {
         val cipher = Cipher.getInstance(TRANSFORM)
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val sealed = cipher.doFinal(text.toByteArray(Charsets.UTF_8))
@@ -54,6 +54,12 @@ internal class SecureGrant(
             temporary.delete()
             throw IllegalStateException("grant not stored")
         }
+    }
+
+    fun refreshDriveToken(token: String): String? = synchronized(writeLock) {
+        val current = org.json.JSONObject(read() ?: return null)
+        if (current.optString("kind") != "gdrive" || current.optString("bucket_credential") == token) return null
+        current.put("bucket_credential", token).toString().also { write(it) }
     }
 
     override fun clear() {
@@ -99,6 +105,7 @@ internal class SecureGrant(
     }
 
     private companion object {
+        val writeLock = Any()
         const val ALIAS = "satchel-grant"
         const val TRANSFORM = "AES/GCM/NoPadding"
         const val IV_BYTES = 12

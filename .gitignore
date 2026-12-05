@@ -1,4 +1,9 @@
 /target
+/dist/
+# Generated locally by Gradle 8.14; see docs/publicacao-mobile.md.
+/android/gradlew
+/android/gradlew.bat
+/android/gradle/wrapper/gradle-wrapper.jar
 **/*.rs.bk
 .satchel/
 android/.gradle/

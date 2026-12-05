@@ -1,6 +1,179 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "This device could not save its access key. Your recovery password still works. Unlock the device and try again.": {
+      "localizations": {"pt-BR": {"stringUnit": {"state": "translated", "value": "Este aparelho não conseguiu guardar a chave de acesso. Sua senha de recuperação continua válida. Desbloqueie o aparelho e tente novamente."}}}
+    },
+    "This account already has encrypted files. Go back and choose Recover existing files.": {
+      "localizations": {"pt-BR": {"stringUnit": {"state": "translated", "value": "Esta conta já tem arquivos cifrados. Volte e escolha Recuperar arquivos existentes."}}}
+    },
+    "No Satchel files were found in this Google account. Check the account you selected.": {
+      "localizations": {"pt-BR": {"stringUnit": {"state": "translated", "value": "Não encontramos arquivos do Satchel nesta conta Google. Confira a conta escolhida."}}}
+    },
+    "Which folder should sync here?": {
+      "localizations": {"pt-BR": {"stringUnit": {"state": "translated", "value": "Qual pasta deve sincronizar aqui?"}}}
+    },
+    "On the new device, choose Recover existing files, select Google Drive and use the same Google account.": {
+      "localizations": {"pt-BR": {"stringUnit": {"state": "translated", "value": "No novo aparelho, escolha Recuperar arquivos existentes, selecione Google Drive e use a mesma conta Google."}}}
+    },
+    "Google sign-in did not finish. Try again.": {
+      "localizations": {"pt-BR": {"stringUnit": {"state": "translated", "value": "O login Google não terminou. Tente novamente."}}}
+    },
+    "The invite ended. Check the other device before starting a new invite.": {
+      "localizations": {"pt-BR": {"stringUnit": {"state": "translated", "value": "O convite terminou. Confira o outro aparelho antes de abrir um novo convite."}}}
+    },
+    "Approved. On the other device, check that your files appear.": {
+      "localizations": {"pt-BR": {"stringUnit": {"state": "translated", "value": "Aprovado. No outro aparelho, confira se os seus arquivos aparecem."}}}
+    },
+    "Request denied. This invite is closed.": {
+      "localizations": {"pt-BR": {"stringUnit": {"state": "translated", "value": "Solicitação negada. Este convite foi encerrado."}}}
+    },
+    "Available offline": {
+      "localizations": {"pt-BR": {"stringUnit": {"state": "translated", "value": "Disponíveis offline"}}}
+    },
+    "No downloaded files yet.": {
+      "localizations": {"pt-BR": {"stringUnit": {"state": "translated", "value": "Nenhum arquivo baixado ainda."}}}
+    },
+    "Paired device keys": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chaves dos aparelhos pareados"
+          }
+        }
+      }
+    },
+    "Could not verify access. Try again": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível verificar o acesso. Tentar novamente"
+          }
+        }
+      }
+    },
+    "No other device keys.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum outro aparelho tem uma chave individual."
+          }
+        }
+      }
+    },
+    "Remove access: %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover acesso: %@"
+          }
+        }
+      }
+    },
+    "Remove access": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover acesso"
+          }
+        }
+      }
+    },
+    "Downloaded files remain. Shared storage credentials and recovery passwords must be changed separately.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arquivos baixados permanecem. Credenciais compartilhadas do armazenamento e senhas de recuperação precisam ser trocadas separadamente."
+          }
+        }
+      }
+    },
+    "Recover existing files": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recuperar arquivos existentes"
+          }
+        }
+      }
+    },
+    "Verify the recovery password and the maintenance key for this storage. The first device can be offline.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirme a senha de recuperação e a chave de manutenção deste armazenamento. O primeiro aparelho pode estar desligado."
+          }
+        }
+      }
+    },
+    "Cloudflare API token for issuing device keys": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Token da API da Cloudflare para emitir chaves de aparelhos"
+          }
+        }
+      }
+    },
+    "Could not verify ownership. Check the password, storage credentials and connection.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível confirmar. Confira a senha, as credenciais do armazenamento e a conexão."
+          }
+        }
+      }
+    },
+    "Authorize this phone": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorizar este celular"
+          }
+        }
+      }
+    },
+    "Connect another phone or computer to your files.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conecte outro celular ou computador aos seus arquivos."
+          }
+        }
+      }
+    },
+    "Keep the new password somewhere safe.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guarde a nova senha em um lugar seguro."
+          }
+        }
+      }
+    },
+    "Could not open an invite. Check the network and try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível abrir um convite. Confira a rede e tente novamente."
+          }
+        }
+      }
+    },
     "%lld changes received": {
       "comment": "Part of the folder round summary.",
       "localizations": {
@@ -275,12 +448,12 @@
         }
       }
     },
-    "Catalog": {
+    "Files": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Catálogo"
+            "value": "Arquivos"
           }
         }
       }
@@ -485,12 +658,12 @@
         }
       }
     },
-    "Create repository": {
+    "Start syncing": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Criar repositório"
+            "value": "Começar a sincronizar"
           }
         }
       }
@@ -665,12 +838,12 @@
         }
       }
     },
-    "Join on this device": {
+    "Connect to my files": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Entrar neste aparelho"
+            "value": "Conectar aos meus arquivos"
           }
         }
       }
@@ -945,22 +1118,22 @@
         }
       }
     },
-    "Scan the QR shown on the desktop, or enter the invite.": {
+    "Scan the QR code from your connected device, or enter its invite.": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ler o QR mostrado no desktop, ou informar o convite."
+            "value": "Leia o QR do aparelho já conectado ou informe o convite."
           }
         }
       }
     },
-    "Show invite": {
+    "Add device": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mostrar convite"
+            "value": "Adicionar aparelho"
           }
         }
       }
@@ -1045,12 +1218,12 @@
         }
       }
     },
-    "The desktop shows the QR. The recovery password is not part of the invite.": {
+    "On your connected device, choose Add device. Scan its QR code here.": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O desktop mostra o QR. A senha de recuperação não faz parte do convite."
+            "value": "No aparelho já conectado, escolha Adicionar aparelho. Leia aqui o QR que ele mostrar."
           }
         }
       }
@@ -1185,12 +1358,12 @@
         }
       }
     },
-    "This device keeps the recovery password. The other one joins with a code.": {
+    "Choose where to keep your first encrypted copy. You can connect other devices afterwards.": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Este aparelho guarda a senha de recuperação. O outro entra com um código."
+            "value": "Escolha onde guardar sua primeira cópia cifrada. Depois você pode conectar outros aparelhos."
           }
         }
       }
@@ -1245,12 +1418,12 @@
         }
       }
     },
-    "Waiting for the other device to enter the code.": {
+    "On the new device, choose Connect to my files. Scan this QR code or use the details below.": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esperando o outro aparelho digitar o código."
+            "value": "No aparelho novo, escolha Conectar aos meus arquivos. Leia este QR ou use os dados abaixo."
           }
         }
       }

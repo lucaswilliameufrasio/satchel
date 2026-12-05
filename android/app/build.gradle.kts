@@ -15,6 +15,7 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("boolean", "GOOGLE_DRIVE_ENABLED", (providers.gradleProperty("satchelGoogleDrive").orNull == "true").toString())
     }
 
     buildTypes {
@@ -33,11 +34,13 @@ android {
     }
 
     buildFeatures {
+        buildConfig = true
         compose = true
     }
 }
 
 dependencies {
+    implementation("com.google.android.gms:play-services-auth:21.6.0")
     val composeBom = platform("androidx.compose:compose-bom:2024.10.01")
     implementation(composeBom)
     implementation("androidx.activity:activity-compose:1.9.3")

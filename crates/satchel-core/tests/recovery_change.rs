@@ -59,7 +59,12 @@ fn changing_the_recovery_password_keeps_devices_and_drops_the_old_one() {
     let file = fs::read_to_string(repository.join("keys").join(&new_id)).expect("key file");
     let value: serde_json::Value = serde_json::from_str(&file).expect("json");
     assert_eq!(value["hostname"].as_str(), Some(HOLDER));
-    assert_eq!(value["username"].as_str(), Some(HOLDER));
+    assert_eq!(value["username"].as_str(), Some("satchel-recovery"));
+    satchel_core::verify_recovery_password(&location, new).expect("new recovery key");
+    assert!(matches!(
+        satchel_core::verify_recovery_password(&location, device_password),
+        Err(Error::NotRecoveryKey)
+    ));
     assert!(value.get("created").is_none());
 
     // New password and the phone's key open; the old password does not, here or in restic.

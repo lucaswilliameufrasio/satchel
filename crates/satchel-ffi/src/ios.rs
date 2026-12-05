@@ -343,7 +343,40 @@ pub extern "C" fn satchel_create_failure() -> *mut c_char {
     leak_string(maker::last_failure())
 }
 
-/// 1 when the grant file belongs to the device that created the repository.
+#[unsafe(no_mangle)]
+pub extern "C" fn satchel_manage_devices(
+    grant: *const c_char,
+    remove: *const c_char,
+) -> *mut c_char {
+    let (Ok(grant), Ok(remove)) = (text_from(grant), optional_text_from(remove)) else {
+        return ptr::null_mut();
+    };
+    maker::manage_devices(&grant, &remove).map_or(ptr::null_mut(), leak_string)
+}
+
+/// Verify ownership and return a replacement grant for the local vault.
+#[unsafe(no_mangle)]
+pub extern "C" fn satchel_authorize_phone(
+    grant: *const c_char,
+    recovery: *const c_char,
+    key: *const c_char,
+    secret: *const c_char,
+    cloudflare: *const c_char,
+) -> *mut c_char {
+    let (Ok(grant), Ok(recovery), Ok(key), Ok(secret), Ok(cloudflare)) = (
+        text_from(grant),
+        text_from(recovery),
+        optional_text_from(key),
+        optional_text_from(secret),
+        optional_text_from(cloudflare),
+    ) else {
+        return ptr::null_mut();
+    };
+    maker::authorize_phone(&grant, &recovery, &key, &secret, &cloudflare)
+        .map(leak_string)
+        .unwrap_or(ptr::null_mut())
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn satchel_is_maintainer(grant: *const c_char) -> i32 {
     let Ok(grant) = text_from(grant) else {

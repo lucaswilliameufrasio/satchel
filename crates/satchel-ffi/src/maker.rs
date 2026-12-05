@@ -30,6 +30,10 @@ const LOCAL_FOLDER: &str = "local-folder";
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CreateSpec {
+    #[serde(default)]
+    access_token: String,
+    #[serde(default)]
+    recovery_password: Option<String>,
     kind: String,
     #[serde(default)]
     directory: String,
@@ -60,6 +64,8 @@ struct CreateSpec {
 /// The typed secrets do not outlive the call that used them.
 impl Drop for CreateSpec {
     fn drop(&mut self) {
+        self.recovery_password.zeroize();
+        self.access_token.zeroize();
         self.secret_access_key.zeroize();
         self.device_secret_access_key.zeroize();
         self.access_key_id.zeroize();
@@ -119,6 +125,44 @@ pub(crate) fn create_phone_repository(
 ) -> Result<String, CatalogFailure> {
     *LAST_FAILURE.lock().unwrap_or_else(|p| p.into_inner()) = "";
     let spec: CreateSpec = serde_json::from_str(spec_json).map_err(|_| fail("fields"))?;
+    if spec.kind == "gdrive" {
+        let location = crate::phone_drive_location(&spec.access_token)?;
+        let device = DeviceId::parse(&spec.device_id).map_err(|_| fail("fields"))?;
+        let exists = location.config_present().map_err(|_| fail("unreachable"))?;
+        let (role, password, recovery) = match (exists, &spec.recovery_password) {
+            (true, Some(input)) => {
+                let recovery: String = input.split_whitespace().collect();
+                satchel_core::verify_recovery_password(&location, &recovery)
+                    .map_err(|_| fail("recovery"))?;
+                let member = provision_device_key(&location, &recovery, &device)
+                    .map_err(|_| fail("unreachable"))?;
+                ("member", member.device_key_password, String::new())
+            }
+            (false, None) => {
+                let password = generate_recovery_password();
+                satchel_core::init(&location, &password, &device)
+                    .map_err(|_| fail("unreachable"))?;
+                ("maintainer", password.clone(), password)
+            }
+            (true, None) => return Err(fail("drive_exists")),
+            (false, Some(_)) => return Err(fail("drive_missing")),
+        };
+        // The token comes from this device's Google account. Never issue it
+        // in an invite; the platform replaces it when it expires.
+        let grant = serde_json::to_string(&CreatorGrant {
+            endpoint: "gdrive",
+            bucket_credential: &spec.access_token,
+            device_key_password: &password,
+            device_id: device.as_str(),
+            work: work.to_str().ok_or_else(|| fail("fields"))?,
+            role,
+            limited_credential: "",
+            kind: "gdrive",
+            cloudflare_token: "",
+        })
+        .map_err(|_| fail("fields"))?;
+        return Ok(format!("{recovery}\n{grant}"));
+    }
     let kind = match spec.kind.as_str() {
         "folder" => StorageKind::Directory,
         "s3" => StorageKind::S3,
@@ -136,20 +180,25 @@ pub(crate) fn create_phone_repository(
         setup.prefix = spec.prefix.clone();
         setup.access_key_id = spec.access_key_id.clone();
         setup.secret_access_key = spec.secret_access_key.clone();
-        if spec.device_access_key_id.is_empty()
-            || spec.device_secret_access_key.is_empty()
-            || spec.device_access_key_id == spec.access_key_id
+        if spec.recovery_password.is_none()
+            && (spec.device_access_key_id.is_empty()
+                || spec.device_secret_access_key.is_empty()
+                || spec.device_access_key_id == spec.access_key_id)
         {
             return Err(fail("fields"));
         }
         setup.location().map_err(|_| fail("fields"))?;
         endpoint = spec.endpoint.clone();
         maintenance = access_doc(&setup, &spec.access_key_id, &spec.secret_access_key)?;
-        limited = access_doc(
-            &setup,
-            &spec.device_access_key_id,
-            &spec.device_secret_access_key,
-        )?;
+        limited = if spec.recovery_password.is_some() {
+            String::new()
+        } else {
+            access_doc(
+                &setup,
+                &spec.device_access_key_id,
+                &spec.device_secret_access_key,
+            )?
+        };
     } else {
         if spec.directory.is_empty() {
             return Err(fail("fields"));
@@ -163,7 +212,16 @@ pub(crate) fn create_phone_repository(
     } else {
         DeviceId::parse(&spec.device_id).map_err(|_| fail("fields"))?
     };
-    let password = generate_recovery_password();
+    let password = match &spec.recovery_password {
+        Some(input) => {
+            let password: String = input.split_whitespace().collect();
+            let location = setup.location().map_err(|_| fail("fields"))?;
+            satchel_core::verify_recovery_password(&location, &password)
+                .map_err(|_| fail("recovery"))?;
+            password
+        }
+        None => generate_recovery_password(),
+    };
     let work_text = work.to_str().ok_or_else(|| fail("fields"))?;
     let body = serde_json::to_string(&CreatorGrant {
         endpoint: &endpoint,
@@ -186,7 +244,9 @@ pub(crate) fn create_phone_repository(
         },
     })
     .map_err(|_| fail("fields"))?;
-    if let Err(err) = create_repository(&setup, &device_id, &password) {
+    if spec.recovery_password.is_none()
+        && let Err(err) = create_repository(&setup, &device_id, &password)
+    {
         return Err(fail(match err {
             satchel_core::Error::ObjectProtection => "protection",
             satchel_core::Error::ProbeDenied => "denied",
@@ -204,6 +264,72 @@ pub(crate) fn is_maintainer(grant_path: &Path) -> bool {
         Ok(spec) => spec.role == "maintainer",
         Err(_) => false,
     }
+}
+
+/// Elevate an already paired phone without contacting the first device.
+/// Never pass on this member's bucket key: the new administrator may only
+/// enroll a device if the provider issues a separate key for it.
+pub(crate) fn authorize_phone(
+    grant: &str,
+    recovery: &str,
+    key: &str,
+    secret: &str,
+    cloudflare: &str,
+) -> Result<String, CatalogFailure> {
+    let member = read_grant(Path::new(grant))?;
+    let recovery: String = recovery.split_whitespace().collect();
+    if member.endpoint == "gdrive" {
+        let location = open_grant(&member)?;
+        satchel_core::verify_recovery_password(&location, &recovery).map_err(|_| CatalogFailure)?;
+        let mut promoted: serde_json::Value =
+            serde_json::from_str(&grant_text(grant)?).map_err(|_| CatalogFailure)?;
+        promoted["role"] = "maintainer".into();
+        promoted["device_key_password"] = recovery.into();
+        return Ok(promoted.to_string());
+    }
+    if recovery.is_empty()
+        || member.device_key_password == recovery
+        || key.is_empty()
+        || secret.is_empty()
+    {
+        return Err(CatalogFailure);
+    }
+    let current = open_grant(&member)?;
+    satchel_core::verify_recovery_password(&current, &recovery).map_err(|_| CatalogFailure)?;
+    let mut coordinates: serde_json::Value =
+        serde_json::from_str(&member.bucket_credential).map_err(|_| CatalogFailure)?;
+    if coordinates["access_key_id"] == key || !coordinates["bucket"].is_string() {
+        return Err(CatalogFailure);
+    }
+    coordinates["access_key_id"] = key.into();
+    coordinates["secret_access_key"] = secret.into();
+    let origin = member.endpoint.split('/').nth(2).unwrap_or("");
+    let kind = if origin.ends_with(".r2.cloudflarestorage.com") {
+        if cloudflare.is_empty() {
+            return Err(CatalogFailure);
+        }
+        "r2"
+    } else if origin.ends_with(".backblazeb2.com") {
+        "b2"
+    } else {
+        "s3"
+    };
+    let promoted = serde_json::to_string(&CreatorGrant {
+        endpoint: &member.endpoint,
+        bucket_credential: &coordinates.to_string(),
+        device_key_password: &recovery,
+        device_id: &member.device_id,
+        work: &member.work,
+        role: "maintainer",
+        limited_credential: "",
+        kind,
+        cloudflare_token: cloudflare,
+    })
+    .map_err(|_| CatalogFailure)?;
+    if !grant_opens(&promoted) {
+        return Err(CatalogFailure);
+    }
+    Ok(promoted)
 }
 
 fn grant_text(grant: &str) -> Result<String, CatalogFailure> {
@@ -294,7 +420,8 @@ pub(crate) fn hold_start(
     bind: &str,
     timeout: std::time::Duration,
 ) -> Result<String, CatalogFailure> {
-    if !is_maintainer(grant_path) {
+    let spec = read_grant(grant_path)?;
+    if spec.role != "maintainer" || spec.kind == "gdrive" {
         return Err(CatalogFailure);
     }
     let bind: SocketAddr = if bind.is_empty() {
@@ -344,10 +471,14 @@ pub(crate) fn hold_poll() -> Result<String, CatalogFailure> {
     let Some(held) = guard.as_mut() else {
         return Err(CatalogFailure);
     };
-    if held.pending.is_none()
-        && let Ok(Some(request)) = held.session.try_approval()
-    {
-        held.pending = Some(request);
+    if held.pending.is_none() {
+        match held.session.try_approval() {
+            Ok(request) => held.pending = request,
+            Err(_) => {
+                guard.take();
+                return Err(CatalogFailure);
+            }
+        }
     }
     let Some(pending) = held.pending.as_ref() else {
         return Ok(String::new());
@@ -406,6 +537,10 @@ fn approve_with(
     let own = own_bucket_key(spec, &other);
     let bucket_credential = match &own {
         Some((credential, _)) => credential.clone(),
+        None if spec.limited_credential.is_empty() => {
+            let _ = remove_device_key(&location, &spec.device_key_password, &provisioned.key_id);
+            return Err(CatalogFailure);
+        }
         None => spec.limited_credential.clone(),
     };
     let secrets = DeviceSecrets {
@@ -483,6 +618,58 @@ fn maintenance_of(spec: &GrantSpec) -> Option<Maintenance> {
         return None;
     }
     Some(maintenance)
+}
+
+/// Only keys in the current administrator's removable list can be revoked.
+/// With no key selected this is a read-only list operation.
+pub(crate) fn manage_devices(grant: &str, remove: &str) -> Result<String, CatalogFailure> {
+    let spec = read_grant(Path::new(grant))?;
+    if spec.role != "maintainer" {
+        return Err(CatalogFailure);
+    }
+    let location = open_grant(&spec)?;
+    let holder = DeviceId::parse(&spec.device_id).map_err(|_| CatalogFailure)?;
+    let mut keys = list_other_device_keys(&location, &spec.device_key_password, &holder)
+        .map_err(|_| CatalogFailure)?;
+    if !remove.is_empty() {
+        let key = keys
+            .iter()
+            .find(|key| key.key_id == remove)
+            .ok_or(CatalogFailure)?;
+        if let Some(maintenance) = maintenance_of(&spec) {
+            let user = satchel_core::device_key_user(
+                &maintenance.bucket,
+                &maintenance.prefix,
+                key.device_id.as_str(),
+            )
+            .map_err(|_| CatalogFailure)?;
+            if let Some(result) = satchel_core::own_key_revoke(
+                maintenance.kind,
+                &maintenance.admin(&spec.endpoint),
+                &user,
+            ) {
+                result.map_err(|_| CatalogFailure)?;
+            }
+        }
+        remove_device_key(&location, &spec.device_key_password, remove)
+            .map_err(|_| CatalogFailure)?;
+        keys.retain(|key| key.key_id != remove);
+    }
+    let devices =
+        satchel_core::devices(&location, &spec.device_key_password).map_err(|_| CatalogFailure)?;
+    let rows: Vec<_> = keys
+        .into_iter()
+        .map(|key| {
+            let id = key.device_id.as_str();
+            let name = devices
+                .iter()
+                .find(|card| card.id == id)
+                .and_then(|card| card.name.as_deref())
+                .unwrap_or(id);
+            serde_json::json!({"key":key.key_id,"name":name,"id":id})
+        })
+        .collect();
+    serde_json::to_string(&rows).map_err(|_| CatalogFailure)
 }
 
 /// A new bucket key for `other`, as the grant's credential document, and its IAM user.
@@ -1019,6 +1206,45 @@ mod tests {
         };
         let user = satchel_core::device_key_user(&bucket, "repo", other.as_str()).expect("user");
         assert!(satchel_core::device_bucket_key_exists(&admin, &user).expect("listed"));
+        let (recovery, _) = created.split_once('\n').expect("recovery");
+        let mut restore: serde_json::Value = serde_json::from_str(&spec).expect("spec");
+        let fields = restore.as_object_mut().expect("object");
+        fields.remove("device_access_key_id");
+        fields.remove("device_secret_access_key");
+        restore["recovery_password"] = serde_json::json!("wrong");
+        let work = root.0.join("replacement");
+        assert!(create_phone_repository(&restore.to_string(), &work).is_err());
+        restore["recovery_password"] = serde_json::json!(recovery);
+        let restored = create_phone_repository(&restore.to_string(), &work)
+            .expect("recover without another device");
+        let (_, restored_grant) = restored.split_once('\n').expect("grant");
+        assert!(is_maintainer(Path::new(restored_grant)));
+        assert_eq!(
+            catalog_grant(Path::new(restored_grant)).expect("recovered catalog"),
+            "[]"
+        );
+        assert!(authorize_phone(&member_grant, "wrong", ACCESS_KEY, SECRET_KEY, "").is_err());
+        let promoted = authorize_phone(&member_grant, recovery, ACCESS_KEY, SECRET_KEY, "")
+            .expect("authorize second phone");
+        assert!(is_maintainer(Path::new(&promoted)));
+        assert!(
+            read_grant(Path::new(&promoted))
+                .expect("grant")
+                .limited_credential
+                .is_empty()
+        );
+        assert!(manage_devices(&member_grant, "").is_err());
+        let rows: Vec<serde_json::Value> =
+            serde_json::from_str(&manage_devices(restored_grant, "").expect("list")).expect("rows");
+        let key = rows
+            .iter()
+            .find(|r| r["id"] == other.as_str())
+            .expect("paired phone")["key"]
+            .as_str()
+            .expect("key");
+        assert_eq!(manage_devices(restored_grant, key).expect("remove"), "[]");
+        assert!(!satchel_core::device_bucket_key_exists(&admin, &user).expect("revoked"));
+        assert!(catalog_grant(Path::new(&member_grant)).is_err());
     }
 
     #[test]

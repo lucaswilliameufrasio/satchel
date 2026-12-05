@@ -83,6 +83,7 @@ data class CatalogRow(
     val devices: List<String>,
     val follow: Follow,
     val holders: List<DeviceHolder> = emptyList(),
+    val folderId: String? = null,
 )
 
 /** Metadata and, only when a state asks for it, file bytes. */
