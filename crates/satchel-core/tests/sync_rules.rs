@@ -174,6 +174,14 @@ fn two_clients_follow_see_once_always_delete_and_conflict() {
     clock += 10;
     fs::write(work_a.join("docs/b.txt"), b"from-a").expect("conflict a");
     fs::write(work_b.join("docs/b.txt"), b"from-b").expect("conflict b");
+    let modified = fs::metadata(work_a.join("docs/b.txt"))
+        .unwrap()
+        .modified()
+        .unwrap();
+    fs::File::open(work_b.join("docs/b.txt"))
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
     client_a.set_clock(clock).expect("clock");
     client_a.sync(&location).expect("a wins the primary");
     clock += 10;
