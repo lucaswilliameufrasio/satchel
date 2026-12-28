@@ -41,6 +41,8 @@ Anote: aparelho, se leu na primeira tentativa e quanto tempo levou.
 
 ## 4. Usar a cota do Google Drive e recuperar em outro aparelho
 
+O roteiro curto, passo a passo, está em [teste-conta-google.md](teste-conta-google.md). O texto abaixo é o detalhe.
+
 Use builds cadastradas no mesmo projeto Google Cloud, conforme o [README](../README.md). Para testar no desktop Linux, na raiz do repositório:
 
 ```sh

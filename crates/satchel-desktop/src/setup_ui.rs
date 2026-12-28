@@ -372,6 +372,9 @@ fn serve<S: SecretStore>(mut stream: TcpStream, shared: &Shared<S>) -> std::io::
             devices_page(shared, language, chosen, None)
         }
         ("POST", "devices/remove") => remove_device(shared, language, &parse_form(&request.body)),
+        ("GET", "history") => history_page(shared, language, &parse_form(query), None),
+        ("GET", "history/file") => versions_page(shared, language, &parse_form(query)),
+        ("POST", "history/restore") => restore(shared, language, &parse_form(&request.body)),
         ("POST", "create") => create(shared, language, &parse_form(&request.body)),
         ("POST", "drive/finish") => finish_drive(shared, language, &parse_form(&request.body)),
         ("POST", "recovery") => change_recovery(shared, language),
@@ -608,12 +611,18 @@ fn dashboard<S: SecretStore>(
         };
         kept.push_str(&format!(
             "<div class=\"folder\"><h3>{name}</h3><p class=\"hint\"><code>{path}</code></p>{status}\
+             <a class=\"button secondary\" href=\"{base}history?lane={lane_query}\">{history}</a>\
              <form method=\"post\" action=\"{base}folders/stop\">\
              <input type=\"hidden\" name=\"lane\" value=\"{lane}\">\
              <button class=\"secondary\">{stop}</button></form></div>",
             name = escape(&folder.name),
             path = escape(&folder.path.display().to_string()),
             lane = lane_value(&folder.lane),
+            lane_query = encode_query(folder.lane.as_deref().unwrap_or("")),
+            history = t(
+                "Old versions and deleted files",
+                "Versões antigas e arquivos apagados"
+            ),
             stop = t("Stop syncing here", "Parar de sincronizar aqui"),
         ));
     }
@@ -768,10 +777,10 @@ fn dashboard<S: SecretStore>(
 <script>
 function busy(f,t){{const b=f.querySelector('button:not(.pick)');b.disabled=true;b.textContent=t;b.setAttribute('aria-busy','true');}}
 for(const b of document.querySelectorAll('button.pick')){{b.addEventListener('click',async()=>{{
-const label=b.textContent;b.disabled=true;b.textContent='{choosing}';
+const label=b.textContent;b.disabled=true;b.textContent={choosing};
 try{{const r=await fetch('{base}pick',{{method:'POST',headers:{{'Content-Type':'application/x-www-form-urlencoded'}},body:'for='+b.dataset.for}});
-if(r.status===200){{const i=document.getElementById(b.dataset.target);i.value=await r.text();i.focus();}}}}
-else if(r.status!==204){{toast('{pick_failed}','error');}}}}
+if(r.status===200){{const i=document.getElementById(b.dataset.target);i.value=await r.text();i.focus();}}
+else if(r.status!==204){{toast({pick_failed},'error');}}}}
 finally{{b.disabled=false;b.textContent=label;}}}});}}
 for(const b of document.querySelectorAll('[data-reveal]')){{b.addEventListener('click',()=>{{const box=document.getElementById(b.dataset.reveal);box.hidden=false;b.hidden=true;b.setAttribute('aria-expanded','true');box.querySelector('input,button').focus();}});}}
 for(const b of document.querySelectorAll('[data-hide]')){{b.addEventListener('click',()=>{{const box=document.getElementById(b.dataset.hide);box.hidden=true;const o=document.querySelector('[data-reveal=\"'+b.dataset.hide+'\"]');o.hidden=false;o.setAttribute('aria-expanded','false');o.focus();}});}}
@@ -783,7 +792,10 @@ document.getElementById('leave-cancel').addEventListener('click',()=>{{leaveBox.
             main_card = main_card(shared, language, &profile),
             leave_ask = t("Disconnect…", "Desconectar…"),
             cancel = t("Cancel", "Cancelar"),
-            pick_failed = t("The folder chooser didn't open. Type the path.", "O seletor de pastas não abriu. Digite o caminho."),
+            pick_failed = js_text(t(
+                "The folder chooser didn't open. Type the path.",
+                "O seletor de pastas não abriu. Digite o caminho."
+            )),
             title = t("This device", "Este aparelho"),
             folders_title = t("Folders on this computer", "Pastas neste computador"),
             add_title = t("Add a folder", "Adicionar uma pasta"),
@@ -812,7 +824,7 @@ document.getElementById('leave-cancel').addEventListener('click',()=>{{leaveBox.
                 "Este aparelho para de sincronizar todas as pastas e esquece as chaves.",
             ),
             leave = t("Disconnect", "Desconectar"),
-            choosing = t("Choosing…", "Escolhendo…"),
+            choosing = js_text(t("Choosing…", "Escolhendo…")),
         ),
     )
 }
@@ -1226,6 +1238,294 @@ fn main_card<S>(shared: &Shared<S>, language: Language, profile: &crate::Profile
 }
 
 /// A page for an address that is not there, in the person's language.
+fn lane_of(form: &BTreeMap<String, String>) -> Option<String> {
+    match field(form, "lane") {
+        "" => None,
+        id => Some(id.to_string()),
+    }
+}
+
+fn notice_html(notice: Option<Notice>) -> String {
+    match notice {
+        Some(Notice::Done(text)) => format!(
+            "<p class=\"done\" role=\"status\" data-toast=\"ok\">{}</p>",
+            escape(&text)
+        ),
+        Some(Notice::Failed(text)) => format!(
+            "<p class=\"error\" role=\"alert\" data-toast=\"error\">{}</p>",
+            escape(&text)
+        ),
+        None => String::new(),
+    }
+}
+
+/// `1.2 MB`, `340 KB` or `12 bytes`, in powers of 1000 like the file managers.
+fn size_label(language: Language, bytes: u64) -> String {
+    let units = [(1_000_000_000_u64, "GB"), (1_000_000, "MB"), (1_000, "KB")];
+    for (unit, name) in units {
+        if bytes >= unit {
+            let whole = bytes / unit;
+            let tenth = (bytes % unit) * 10 / unit;
+            let mark = language.pick(".", ",");
+            return format!("{whole}{mark}{tenth} {name}");
+        }
+    }
+    match (language, bytes) {
+        (Language::En, 1) => "1 byte".to_string(),
+        (Language::PtBr, 1) => "1 byte".to_string(),
+        (_, n) => format!("{n} bytes"),
+    }
+}
+
+fn restore_form(
+    base: &str,
+    lane: &Option<String>,
+    snapshot: &str,
+    path: &str,
+    label: &str,
+) -> String {
+    format!(
+        "<form method=\"post\" action=\"{base}history/restore\">\
+         <input type=\"hidden\" name=\"lane\" value=\"{lane}\">\
+         <input type=\"hidden\" name=\"snapshot\" value=\"{snapshot}\">\
+         <input type=\"hidden\" name=\"path\" value=\"{path}\">\
+         <button class=\"secondary\">{label}</button></form>",
+        lane = escape(lane.as_deref().unwrap_or("")),
+        snapshot = escape(snapshot),
+        path = escape(path),
+        label = escape(label),
+    )
+}
+
+/// One folder's history: the files removed everywhere, and the files it has, each with its versions.
+fn history_page<S: SecretStore>(
+    shared: &Shared<S>,
+    language: Language,
+    query: &BTreeMap<String, String>,
+    notice: Option<Notice>,
+) -> String {
+    let t = |en: &'static str, pt: &'static str| language.pick(en, pt);
+    let base = format!("/{}/", shared.token);
+    let lane = lane_of(query);
+    let found = lock(&shared.desktop).folder_history(&*shared.secrets, lane.as_deref());
+    let back = format!(
+        "<p><a href=\"{base}\">{}</a></p>",
+        t("Back to Satchel", "Voltar ao Satchel")
+    );
+    let history = match found {
+        Ok(history) => history,
+        Err(err) => {
+            return page(
+                language,
+                &format!(
+                    "{}<h1>{}</h1>{}<p class=\"error\" role=\"alert\">{}</p>",
+                    notice_html(notice),
+                    t("History", "Histórico"),
+                    back,
+                    escape(&describe(language, &err)),
+                ),
+            );
+        }
+    };
+    let mut removed = String::new();
+    if history.removed.is_empty() {
+        removed.push_str(&format!(
+            "<p class=\"hint\">{}</p>",
+            t(
+                "No file was deleted from this folder.",
+                "Nenhum arquivo foi apagado desta pasta."
+            )
+        ));
+    }
+    for file in &history.removed {
+        removed.push_str(&format!(
+            "<div class=\"folder\"><h3>{path}</h3><p class=\"hint\">{last} {when} · {size}</p>{form}</div>",
+            path = escape(&file.path),
+            last = t("Last version:", "Última versão:"),
+            when = crate::app::local_clock(u64::try_from(file.time_unix).unwrap_or(0)),
+            size = size_label(language, file.size),
+            form = restore_form(
+                &base,
+                &lane,
+                &file.snapshot_id,
+                &file.path,
+                t("Bring back to the folder", "Trazer de volta para a pasta"),
+            ),
+        ));
+    }
+    let mut current = String::new();
+    if history.current.is_empty() {
+        current.push_str(&format!(
+            "<p class=\"hint\">{}</p>",
+            t("The folder is empty.", "A pasta está vazia.")
+        ));
+    }
+    for entry in &history.current {
+        current.push_str(&format!(
+            "<p><a href=\"{base}history/file?lane={lane}&amp;path={path_query}\">{path}</a> \
+             <span class=\"hint\">· {size}</span></p>",
+            lane = encode_query(lane.as_deref().unwrap_or("")),
+            path_query = encode_query(&entry.path),
+            path = escape(&entry.path),
+            size = size_label(language, entry.size),
+        ));
+    }
+    page(
+        language,
+        &format!(
+            "{notice}<h1>{title}</h1><p class=\"lead\">{lead}</p>{back}\
+             <section class=\"card\"><h2>{removed_title}</h2><p class=\"hint\">{removed_hint}</p>{removed}</section>\
+             <section class=\"card\"><h2>{current_title}</h2><p class=\"hint\">{current_hint}</p>{current}</section>",
+            notice = notice_html(notice),
+            title = escape(&history.folder.name),
+            lead = t(
+                "Every sync keeps the earlier versions. Deleting a file on one device removes it \
+                 from the others, and it stays here.",
+                "Cada sincronização guarda as versões anteriores. Apagar um arquivo num aparelho \
+                 tira ele dos outros, e ele continua aqui.",
+            ),
+            removed_title = t("Deleted files", "Arquivos apagados"),
+            removed_hint = t(
+                "Bringing one back puts it where it was, and the next sync sends it to the other devices.",
+                "Trazer de volta coloca o arquivo onde ele estava, e a próxima sincronização envia para os outros aparelhos.",
+            ),
+            current_title = t("Files in the folder", "Arquivos na pasta"),
+            current_hint = t(
+                "Choose a file to see its earlier versions.",
+                "Escolha um arquivo para ver as versões anteriores.",
+            ),
+        ),
+    )
+}
+
+/// The versions of one file, newest first, each with a button that writes it beside the current file.
+fn versions_page<S: SecretStore>(
+    shared: &Shared<S>,
+    language: Language,
+    query: &BTreeMap<String, String>,
+) -> String {
+    let t = |en: &'static str, pt: &'static str| language.pick(en, pt);
+    let base = format!("/{}/", shared.token);
+    let lane = lane_of(query);
+    let path = field(query, "path").to_string();
+    let back = format!(
+        "<p><a href=\"{base}history?lane={}\">{}</a></p>",
+        encode_query(lane.as_deref().unwrap_or("")),
+        t("Back to the history", "Voltar ao histórico")
+    );
+    let found = lock(&shared.desktop).file_versions(&*shared.secrets, lane.as_deref(), &path);
+    let versions = match found {
+        Ok((_, versions)) => versions,
+        Err(err) => {
+            return page(
+                language,
+                &format!(
+                    "<h1>{}</h1>{}<p class=\"error\" role=\"alert\">{}</p>",
+                    escape(&path),
+                    back,
+                    escape(&describe(language, &err)),
+                ),
+            );
+        }
+    };
+    let mut rows = String::new();
+    if versions.is_empty() {
+        rows.push_str(&format!(
+            "<p class=\"hint\">{}</p>",
+            t(
+                "The history has no version of this file.",
+                "O histórico não tem versão deste arquivo."
+            )
+        ));
+    }
+    for (index, version) in versions.iter().enumerate() {
+        let now = if index == 0 {
+            format!(
+                "<span class=\"badge quiet\">{}</span>",
+                t("newest", "mais recente")
+            )
+        } else {
+            String::new()
+        };
+        let restore = if index == 0 {
+            String::new()
+        } else {
+            restore_form(
+                &base,
+                &lane,
+                &version.snapshot_id,
+                &path,
+                t("Save a copy beside it", "Salvar uma cópia ao lado"),
+            )
+        };
+        rows.push_str(&format!(
+            "<div class=\"folder\"><h3>{when}{now}</h3><p class=\"hint\">{size}</p>{restore}</div>",
+            when = crate::app::local_clock(u64::try_from(version.time_unix).unwrap_or(0)),
+            size = size_label(language, version.size),
+        ));
+    }
+    page(
+        language,
+        &format!(
+            "<h1>{title}</h1><p class=\"lead\">{lead}</p>{back}<section class=\"card\">{rows}</section>",
+            title = escape(&path),
+            lead = t(
+                "The copy gets the date of that version in its name. The current file stays as it is.",
+                "A cópia leva no nome a data daquela versão. O arquivo atual fica como está.",
+            ),
+        ),
+    )
+}
+
+fn restore<S: SecretStore>(
+    shared: &Shared<S>,
+    language: Language,
+    form: &BTreeMap<String, String>,
+) -> String {
+    let lane = lane_of(form);
+    let result = lock(&shared.desktop).restore_version(
+        &*shared.secrets,
+        lane.as_deref(),
+        field(form, "snapshot"),
+        field(form, "path"),
+    );
+    let notice = match result {
+        Ok(written) => Notice::Done(match language {
+            Language::En => {
+                format!("Saved as “{written}”. The next sync sends it to the other devices.")
+            }
+            Language::PtBr => format!(
+                "Salvo como “{written}”. A próxima sincronização envia para os outros aparelhos."
+            ),
+        }),
+        Err(err) => Notice::Failed(describe(language, &err)),
+    };
+    let mut query = BTreeMap::new();
+    query.insert("lane".to_string(), lane.unwrap_or_default());
+    history_page(shared, language, &query, Some(notice))
+}
+
+/// A text as a JavaScript string literal for an inline script: quoted and
+/// escaped, so an apostrophe in a translation does not end the string.
+fn js_text(text: &str) -> String {
+    serde_json::to_string(text)
+        .unwrap_or_else(|_| "\"\"".to_string())
+        .replace("</", "<\\/")
+}
+
+/// Percent-encode a query value, leaving only unreserved characters.
+fn encode_query(text: &str) -> String {
+    let mut out = String::new();
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
 fn not_found(stream: &mut TcpStream, language: Language) -> std::io::Result<()> {
     let body = page(
         language,
@@ -1999,7 +2299,7 @@ kind.addEventListener('change',show);show();
 function busy(f,t){{const b=f.querySelector('button:not(.pick)');b.disabled=true;b.textContent=t;b.setAttribute('aria-busy','true');
 for(const e of document.querySelectorAll('.error'))e.hidden=true;}}
 for(const b of document.querySelectorAll('button.pick')){{b.addEventListener('click',async()=>{{
-const label=b.textContent;b.disabled=true;b.textContent='{choosing}';
+const label=b.textContent;b.disabled=true;b.textContent={choosing};
 try{{const r=await fetch('{base}pick',{{method:'POST',headers:{{'Content-Type':'application/x-www-form-urlencoded'}},body:'for='+b.dataset.for}});
 if(r.status===200){{const i=document.getElementById(b.dataset.target);i.value=await r.text();i.focus();}}}}
 finally{{b.disabled=false;b.textContent=label;}}}});}}
@@ -2038,7 +2338,7 @@ finally{{b.disabled=false;b.textContent=label;}}}});}}
             pick_folder = folder_field("folder", &v_folder, folder_example, PickFor::Synced),
             pick_repository = folder_field("repository", &v_repository, "", PickFor::Repository),
             pick_join = folder_field("join_folder", &v_join_folder, folder_example, PickFor::Synced),
-            choosing = t("Choosing…", "Escolhendo…"),
+            choosing = js_text(t("Choosing…", "Escolhendo…")),
             title = t("Set up this device", "Configurar este aparelho"),
             lead = t(
                 "Satchel keeps one folder the same on all your devices. Every version goes, \

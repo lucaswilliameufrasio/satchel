@@ -28,6 +28,10 @@ use crate::Error;
 use crate::format::{DeviceId, Location, init, open_indexed};
 use crate::wake::{WakeEndpoint, WakePeer};
 
+#[path = "history.rs"]
+mod history;
+pub use history::{FileVersion, RemovedFile, file_versions, removed_files, restore_version};
+
 const STATE_VERSION: u32 = 1;
 const CONFLICT_MARK: &str = ".satchel-conflict-";
 /// Virtual root stored in the snapshot so the tree does not contain a machine path.

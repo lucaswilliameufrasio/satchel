@@ -1,5 +1,30 @@
 # Progresso do desenvolvimento
 
+## Histórico e restauração (2026-12-25)
+
+Continuação do trabalho do OpenCode na branch `feat/open-on-both-devices`, sobre `2b5acab`, sem commit. A frase de 24 palavras e a pesquisa de Drive e Dropbox estão em [recuperacao.md](recuperacao.md) e [onboarding-drive-dropbox.md](onboarding-drive-dropbox.md).
+
+**Feito.**
+
+- **Núcleo (`satchel-core/src/history.rs`).** `file_versions` lista as versões distintas de um arquivo numa pasta, da mais nova para a mais antiga, uma linha por conteúdo, lendo só as árvores do caminho. `removed_files` lista os arquivos que algum snapshot da pasta teve e que nenhum aparelho mantém, com o snapshot mais novo que ainda os tinha. Ela lê a lista de cada snapshot uma vez, então custa mais que uma rodada e roda só quando alguém abre o histórico. `restore_version` grava uma versão na pasta. Se o caminho está livre, o arquivo apagado volta ao lugar. Se não está, a versão vai ao lado como `nome (AAAA-MM-DD HH.MM).ext`, numerada quando o nome está ocupado, e nunca sobrescreve. A próxima sincronização envia como mudança local comum. Nada aqui grava no repositório nem apaga snapshot.
+- **Desktop.** Cada pasta do painel ganhou **Versões antigas e arquivos apagados** (`history?lane=`): arquivos apagados com **Trazer de volta para a pasta** e arquivos atuais. Cada arquivo abre as versões dele (`history/file`), com **Salvar uma cópia ao lado**. O formulário vai para `POST history/restore`, com o mesmo token das outras rotas.
+- **Docs.** Seção nova em [recuperacao.md](recuperacao.md#versões-antigas-e-arquivos-apagados), proposta de retenção em [retencao.md](retencao.md) e roteiro curto do teste com a conta Google em [teste-conta-google.md](teste-conta-google.md).
+
+**Provas.** `history::a_removed_file_and_an_old_version_come_back_without_touching_the_current_one`, com dois aparelhos por `sync_folder`: duas versões, exclusão propagada, apagado trazido de volta e reenviado ao outro aparelho, versão antiga salva ao lado duas vezes sem sobrescrever, caminho com `..` recusado. `history_page::the_history_page_brings_back_a_deleted_file_and_an_old_version`, por HTTP real na página do desktop. Resultado do check e da japu: ver “Verificação” abaixo.
+
+**Bug corrigido: script do painel do desktop.** No `HEAD`, o script do painel tinha uma chave a mais depois do `i.focus()` do seletor de pastas. Em inglês, `didn't` também fechava a string JS entre aspas simples. Com isso, o script inteiro não rodava: o botão Escolher, o revelar de Trocar senha de recuperação…, a confirmação de Desconectar e o Sincronizando… ficavam mortos. Corrigi a chave, e os textos que entram no script agora passam por `js_text` (literal JSON). O `the_device_page_adds_stops_and_disconnects` confere o literal em inglês.
+
+**Verificação.** A japu (Firefox) rodou sobre o `examples/setup_preview`, com configuração descartável, cofre em memória e arquivos fictícios. `verify` do painel e de `history`: PASS em 1440×900, 768×1024 e 390×844, sem erro de JS nem de console; antes da correção acima, o painel dava FAIL com `SyntaxError`. `run`: painel → histórico → **Trazer de volta** (o arquivo apagado voltou à pasta) e histórico → arquivo → **Salvar uma cópia ao lado** (`plano (AAAA-MM-DD HH.MM).txt` criado ao lado do atual). Ambos PASS. A página de versões não passou por `verify` direto, porque a japu recusa URL com query; ela foi coberta pelo `run`. `RESTIC_BIN=… cargo satchel check` na árvore local sobre `2b5acab`: fmt, clippy e 124 testes passaram, 0 falharam e 2 foram ignorados (o de sempre e o do bug conhecido abaixo). Android, iOS e o Drive real não rodaram nesta sessão.
+
+**Bugs encontrados, não corrigidos.**
+
+- **Exclusão desfeita depois de só receber.** Cada rodada do desktop e do celular abre um `Client` novo, que parte do último snapshot do próprio aparelho. Uma rodada que só recebe a edição de outro aparelho não grava snapshot. Se a pessoa apaga esse arquivo depois, a rodada seguinte vê a base velha, trata a exclusão como cópia desatualizada e traz o arquivo de volta. Se ela edita, sai um conflito falso. Não há perda de dados: o arquivo volta em vez de sumir. O teste `sync_rules::a_round_after_taking_a_remote_edit_keeps_the_next_local_deletion_and_edit` reproduz o bug e fica com `#[ignore]`. Gravar um snapshot depois de receber corrige esse teste, mas quebra `phone_folder::an_edit_during_the_round_is_not_overwritten_and_is_kept_as_a_conflict`. Esse teste depende da base velha para guardar como conflito uma edição feita no celular durante a rodada. Com a correção, a edição sobe por cima da versão do desktop sem marcar conflito. Por isso a correção foi revertida: mexe na semântica de conflito do celular e precisa de decisão.
+- **Pasta esvaziada volta cheia.** Uma pasta sem nenhum arquivo é tratada como aparelho novo (`work_is_empty`), e a rodada restaura tudo. Apagar o último arquivo de uma pasta, portanto, não apaga. É o comportamento que já existia; fica registrado porque surpreende.
+
+**Ambiente.** O `restic` não está no `PATH` desta máquina, e os testes que o usam falham sem `RESTIC_BIN`. Usei o binário oficial 0.19.1 `linux_amd64`, com o SHA-256 do `.bz2` conferido no `SHA256SUMS` da release. Os testes do Floci batem nome de contêiner quando rodam em paralelo; o `cargo satchel check` roda em série.
+
+**Falta.** Tela de histórico no Android e no iPhone. Retenção, que espera a decisão em [retencao.md](retencao.md). O teste com a conta Google real. Dropbox e o novo onboarding, que continuam só como proposta. Cobertura de fotos e a API 36 do Android, que ficam na lista sem implementação.
+
 ## Experiência e confiança
 
 Atualizado: 2026-11-16. A ordem e os limites estão em

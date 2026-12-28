@@ -10,6 +10,15 @@ Ao criar um repositório ou trocar a senha de recuperação, o Satchel mostra **
 
 O convite por QR/código continua disponível nos armazenamentos que já o suportam e não contém a frase. No desktop, a entrada direta descrita acima é do Google Drive; para outros armazenamentos, use o fluxo disponível ou restaure pelo restic. Repositórios do Satchel com a senha anterior em hexadecimal continuam aceitando os 64 dígitos, mesmo com espaços entre os grupos no Satchel. Repositórios muito antigos, criados antes de existir uma chave identificada como recuperação, ainda podem ser abertos pelo restic; para autorizar outro aparelho pelo Satchel nesses casos, use **Trocar senha de recuperação** em um administrador já configurado. Não é preciso migrar o formato do repositório.
 
+## Versões antigas e arquivos apagados
+
+Apagar um arquivo num aparelho tira ele dos outros, mas o Satchel não apaga snapshots: a versão anterior continua no repositório. No desktop, no painel, cada pasta tem **Versões antigas e arquivos apagados**:
+
+- **Arquivos apagados** lista o que nenhum aparelho mantém mais, com a data e o tamanho da última versão. **Trazer de volta para a pasta** grava essa versão onde o arquivo estava. A próxima sincronização envia para os outros aparelhos.
+- **Arquivos na pasta** abre as versões de um arquivo, da mais nova para a mais antiga. **Salvar uma cópia ao lado** grava a versão escolhida com a data no nome, como `plano (2026-12-20 14.03).txt`. O arquivo atual não é tocado, e uma segunda cópia ganha um número em vez de sobrescrever a primeira.
+
+Nos celulares essa tela ainda não existe: restaure pelo desktop ou pelo restic. Nada disso apaga histórico. A proposta de retenção está em [retencao.md](retencao.md).
+
 ## Restaurar com o restic oficial
 
 Passe o endereço do repositório e digite a senha no prompt do restic. Para uma frase nova, digite **as 24 palavras em minúsculas e na ordem salva, separadas por um único espaço**, sem aspas. Para um repositório antigo, digite a senha **hexadecimal em minúsculas, sem espaços**. O restic usa a senha literalmente; a normalização acima é do Satchel.

@@ -789,6 +789,15 @@ fn the_device_page_adds_stops_and_disconnects() {
 
     let shown = http(&host, &host, "GET", &base, "");
     assert!(shown.body.contains("Folders on this computer"));
+    // An apostrophe in the English text once ended a single-quoted JavaScript
+    // string, and the whole dashboard script stopped running.
+    assert!(
+        shown
+            .body
+            .contains("toast(\"The folder chooser didn't open. Type the path.\",'error')"),
+        "the script text is a quoted literal"
+    );
+    assert!(!shown.body.contains("toast('The folder chooser didn't"));
     assert!(shown.body.contains("Documentos"));
     assert!(
         shown.body.contains("Add device is off"),

@@ -45,6 +45,17 @@ pub enum TrayCommand {
     Quit,
 }
 
+/// What the history page of one folder shows.
+#[derive(Clone, Debug)]
+pub struct FolderHistory {
+    /// The folder, as this device keeps it.
+    pub folder: SyncedFolder,
+    /// Files the folder has now, as the catalog lists them.
+    pub current: Vec<satchel_core::CatalogEntry>,
+    /// Files no device keeps, newest removal first.
+    pub removed: Vec<satchel_core::RemovedFile>,
+}
+
 /// What one publish wrote, and whether object versioning protects it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PublishReport {
@@ -1174,6 +1185,85 @@ impl Desktop {
         self.unreachable.remove(&lane.map(str::to_string));
         self.quiet = None;
         Ok(())
+    }
+
+    /// The history of one folder kept here: the files it has now and the files
+    /// no device keeps any more, each with the last version the history holds.
+    pub fn folder_history(
+        &self,
+        store: &dyn SecretStore,
+        lane: Option<&str>,
+    ) -> Result<FolderHistory, Error> {
+        let (profile, folder) = self.kept_folder(lane)?;
+        let password = self.sync_password(store)?;
+        let location = self.open_location(store)?;
+        let client = Client::open(profile.device_id.clone(), &folder.path, password.clone())?
+            .in_lane(folder.lane()?);
+        let mut current = Vec::new();
+        for entry in client.catalog(&location)? {
+            if !entry.is_directory {
+                current.push(entry);
+            }
+        }
+        let removed = satchel_core::removed_files(&location, &password, lane)?;
+        Ok(FolderHistory {
+            folder,
+            current,
+            removed,
+        })
+    }
+
+    /// Every distinct version of one file of a folder kept here, newest first.
+    pub fn file_versions(
+        &self,
+        store: &dyn SecretStore,
+        lane: Option<&str>,
+        path: &str,
+    ) -> Result<(SyncedFolder, Vec<satchel_core::FileVersion>), Error> {
+        let (_, folder) = self.kept_folder(lane)?;
+        let password = self.sync_password(store)?;
+        let location = self.open_location(store)?;
+        let versions = satchel_core::file_versions(&location, &password, lane, path)?;
+        Ok((folder, versions))
+    }
+
+    /// Write one version from the history into the folder and say where it went.
+    ///
+    /// A removed file goes back to its place; an old version of a file that is
+    /// there goes beside it with the date in the name. The next sync sends it.
+    pub fn restore_version(
+        &mut self,
+        store: &dyn SecretStore,
+        lane: Option<&str>,
+        snapshot_id: &str,
+        path: &str,
+    ) -> Result<String, Error> {
+        let (_, folder) = self.kept_folder(lane)?;
+        let password = self.sync_password(store)?;
+        let location = self.open_location(store)?;
+        let written = satchel_core::restore_version(
+            &location,
+            &password,
+            lane,
+            snapshot_id,
+            path,
+            &folder.path,
+        )?;
+        self.quiet = None;
+        Ok(written)
+    }
+
+    fn kept_folder(&self, lane: Option<&str>) -> Result<(&Profile, SyncedFolder), Error> {
+        let Some(profile) = self.profile.as_ref() else {
+            return Err(Error::Profile);
+        };
+        let folder = profile
+            .folders
+            .iter()
+            .find(|folder| folder.lane.as_deref() == lane)
+            .cloned()
+            .ok_or(Error::Profile)?;
+        Ok((profile, folder))
     }
 
     /// Forget the repository on this device: the settings and the keychain
