@@ -174,6 +174,14 @@ fn two_clients_follow_see_once_always_delete_and_conflict() {
     clock += 10;
     fs::write(work_a.join("docs/b.txt"), b"from-a").expect("conflict a");
     fs::write(work_b.join("docs/b.txt"), b"from-b").expect("conflict b");
+    let modified = fs::metadata(work_a.join("docs/b.txt"))
+        .unwrap()
+        .modified()
+        .unwrap();
+    fs::File::open(work_b.join("docs/b.txt"))
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
     client_a.set_clock(clock).expect("clock");
     client_a.sync(&location).expect("a wins the primary");
     clock += 10;
@@ -229,5 +237,67 @@ fn two_clients_follow_see_once_always_delete_and_conflict() {
         stored
             .iter()
             .all(|cursor| { cursor.device_id == DEVICE_A || cursor.device_id == DEVICE_B })
+    );
+}
+
+/// Each desktop or phone round opens a new client, which starts from the
+/// device's own latest snapshot. A round that only takes a remote edit writes
+/// no snapshot, so the next round's base is the older version: a deletion there
+/// is undone (the file comes back) and an edit becomes a false conflict.
+///
+/// Known bug, kept as a record (docs/progresso.md, 2026-12-25). Writing a
+/// snapshot after taking a remote edit fixes this test but breaks
+/// `phone_folder::an_edit_during_the_round_is_not_overwritten_and_is_kept_as_a_conflict`,
+/// which relies on the older base to keep a phone edit as a conflict.
+#[test]
+#[ignore = "known bug: a deletion after a round that only took a remote edit is undone"]
+fn a_round_after_taking_a_remote_edit_keeps_the_next_local_deletion_and_edit() {
+    let workspace = tempdir().expect("temp dir");
+    let repository = workspace.path().join("repository");
+    fs::create_dir_all(&repository).expect("repository");
+    let location = Location::Directory(repository);
+    let device_a = DeviceId::parse(DEVICE_A).expect("device a");
+    let device_b = DeviceId::parse(DEVICE_B).expect("device b");
+    init(&location, PASSWORD, &device_a).expect("init");
+    let work_a = workspace.path().join("a");
+    let work_b = workspace.path().join("b");
+    fs::create_dir_all(&work_a).expect("a");
+    fs::create_dir_all(&work_b).expect("b");
+
+    fs::write(work_a.join("gone.txt"), b"one").expect("gone v1");
+    fs::write(work_a.join("edit.txt"), b"one").expect("edit v1");
+    satchel_core::sync_folder(&location, PASSWORD, &device_a, &work_a).expect("a v1");
+    satchel_core::sync_folder(&location, PASSWORD, &device_b, &work_b).expect("b v1");
+    fs::write(work_a.join("gone.txt"), b"two, longer").expect("gone v2");
+    fs::write(work_a.join("edit.txt"), b"two, longer").expect("edit v2");
+    satchel_core::sync_folder(&location, PASSWORD, &device_a, &work_a).expect("a v2");
+    satchel_core::sync_folder(&location, PASSWORD, &device_b, &work_b).expect("b takes v2");
+
+    fs::remove_file(work_b.join("gone.txt")).expect("b deletes");
+    fs::write(work_b.join("edit.txt"), b"three from b").expect("b edits");
+    satchel_core::sync_folder(&location, PASSWORD, &device_b, &work_b).expect("b sends");
+    assert!(
+        !work_b.join("gone.txt").exists(),
+        "the deletion is not undone"
+    );
+    satchel_core::sync_folder(&location, PASSWORD, &device_a, &work_a).expect("a takes");
+    assert!(!work_a.join("gone.txt").exists(), "the deletion reaches a");
+    assert_eq!(
+        fs::read(work_a.join("edit.txt")).expect("edit"),
+        b"three from b"
+    );
+    let names: Vec<String> = fs::read_dir(&work_a)
+        .expect("list a")
+        .map(|entry| {
+            entry
+                .expect("entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    assert!(
+        !names.iter().any(|name| name.contains(".satchel-conflict-")),
+        "no false conflict: {names:?}"
     );
 }
