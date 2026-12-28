@@ -212,6 +212,17 @@ fn the_history_page_brings_back_a_deleted_file_and_an_old_version() {
         b"edge"
     );
 
+    // When the sync after a restore fails, the file in the folder is not offered again.
+    fs::write(docs.join("again.txt"), b"again").expect("again");
+    sync();
+    fs::remove_file(docs.join("again.txt")).expect("delete again");
+    sync();
+    let gone = http(host, "GET", &format!("{base}history?lane="), "");
+    assert!(gone.contains("<h3>again.txt</h3>"), "{gone}");
+    fs::write(docs.join("again.txt"), b"typed back by hand").expect("back by hand");
+    let waiting = http(host, "GET", &format!("{base}history?lane="), "");
+    assert!(!waiting.contains("<h3>again.txt</h3>"), "{waiting}");
+
     // A folder on a disk that is not there is not created by opening its history.
     let moved = root.path().join("Documentos-fora");
     fs::rename(&docs, &moved).expect("disconnect");

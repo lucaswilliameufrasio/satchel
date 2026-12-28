@@ -1387,8 +1387,8 @@ fn history_page<S: SecretStore>(
             ),
             removed_title = t("Deleted files", "Arquivos apagados"),
             removed_hint = t(
-                "Bringing one back puts it where it was, and the next sync sends it to the other devices.",
-                "Trazer de volta coloca o arquivo onde ele estava, e a próxima sincronização envia para os outros aparelhos.",
+                "Bringing one back puts it where it was and syncs it to the other devices right away.",
+                "Trazer de volta coloca o arquivo onde ele estava e já envia para os outros aparelhos.",
             ),
             current_title = t("Files in the folder", "Arquivos na pasta"),
             current_hint = t(

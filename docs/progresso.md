@@ -28,6 +28,8 @@ Continuação do trabalho do OpenCode na branch `feat/open-on-both-devices`, sob
 
 Depois da revisão, o botão de restaurar passou a ficar desativado enquanto a restauração roda. Na japu (build release), as verificações do painel e do histórico e o fluxo de trazer de volta passaram. O fluxo de salvar uma versão ao lado terminou em FAIL no último `expect`, que espera até 3 s. A restauração com a sincronização leva cerca de 4 s; por curl, a resposta trouxe “Saved as … and sent to the other devices” e a cópia foi criada. O tempo vem de cada ação reabrir o repositório com derivação de chave: um “Sincronizar agora” sem mudança leva 3,6 s, e abrir o histórico leva 1,5 s. Esse custo já existia e fica como pendência de desempenho.
 
+Uma segunda rodada do Cururu (`7356275..6c3f4ea`, mesmo modelo) trouxe 4 achados. Corrigidos: o arquivo que já voltou à pasta não aparece mais como apagado quando a sincronização da restauração falha, o comando `xcodebuild` do roteiro do iPhone (faltavam `-project` e a instalação) e a dica da página. Fica registrado, sem correção: a restauração sincroniza dentro da requisição e segura o mutex do desktop, como o “Sincronizar agora” já faz.
+
 Ficam para depois:
 - o custo de `load_snaps` listar a árvore mais nova de cada aparelho também em `file_versions` e `restore_version`; o comentário foi corrigido;
 - dois testes iOS: o `recovery_format` sem asserção de texto e o helper que não confere o checksum BIP-39. Os dois pedem o Mac mini.

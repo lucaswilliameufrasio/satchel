@@ -1209,7 +1209,13 @@ impl Desktop {
                 current.push(entry);
             }
         }
-        let removed = satchel_core::removed_files(&location, &password, lane)?;
+        // A file already back in the folder waits for a sync, not for a second restore.
+        let mut removed = satchel_core::removed_files(&location, &password, lane)?;
+        removed.retain(|file| {
+            let mut path = folder.path.clone();
+            path.extend(file.path.split('/'));
+            std::fs::symlink_metadata(path).is_err()
+        });
         Ok(FolderHistory {
             folder,
             current,
