@@ -1285,7 +1285,8 @@ fn restore_form(
     label: &str,
 ) -> String {
     format!(
-        "<form method=\"post\" action=\"{base}history/restore\">\
+        "<form method=\"post\" action=\"{base}history/restore\" \
+         onsubmit=\"const b=this.querySelector('button');b.disabled=true;b.setAttribute('aria-busy','true')\">\
          <input type=\"hidden\" name=\"lane\" value=\"{lane}\">\
          <input type=\"hidden\" name=\"snapshot\" value=\"{snapshot}\">\
          <input type=\"hidden\" name=\"path\" value=\"{path}\">\
@@ -1407,7 +1408,7 @@ fn versions_page<S: SecretStore>(
     let t = |en: &'static str, pt: &'static str| language.pick(en, pt);
     let base = format!("/{}/", shared.token);
     let lane = lane_of(query);
-    let path = field(query, "path").to_string();
+    let path = raw_field(query, "path").to_string();
     let back = format!(
         "<p><a href=\"{base}history?lane={}\">{}</a></p>",
         encode_query(lane.as_deref().unwrap_or("")),
@@ -1487,15 +1488,21 @@ fn restore<S: SecretStore>(
         &*shared.secrets,
         lane.as_deref(),
         field(form, "snapshot"),
-        field(form, "path"),
+        raw_field(form, "path"),
     );
     let notice = match result {
-        Ok(written) => Notice::Done(match language {
-            Language::En => {
-                format!("Saved as “{written}”. The next sync sends it to the other devices.")
+        Ok((written, true)) => Notice::Done(match language {
+            Language::En => format!("Saved as “{written}” and sent to the other devices."),
+            Language::PtBr => {
+                format!("Salvo como “{written}” e enviado para os outros aparelhos.")
             }
+        }),
+        Ok((written, false)) => Notice::Done(match language {
+            Language::En => format!(
+                "Saved as “{written}”. It goes to the other devices on the next sync that works."
+            ),
             Language::PtBr => format!(
-                "Salvo como “{written}”. A próxima sincronização envia para os outros aparelhos."
+                "Salvo como “{written}”. Vai para os outros aparelhos na próxima sincronização que funcionar."
             ),
         }),
         Err(err) => Notice::Failed(describe(language, &err)),
@@ -2140,6 +2147,11 @@ fn join_from_form<S: SecretStore>(
 
 fn field<'a>(form: &'a BTreeMap<String, String>, name: &str) -> &'a str {
     form.get(name).map(String::as_str).unwrap_or("").trim()
+}
+
+/// A form value as sent: a file name may start or end with a space.
+fn raw_field<'a>(form: &'a BTreeMap<String, String>, name: &str) -> &'a str {
+    form.get(name).map(String::as_str).unwrap_or("")
 }
 
 fn required_path(

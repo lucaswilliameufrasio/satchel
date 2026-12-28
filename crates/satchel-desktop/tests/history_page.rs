@@ -122,12 +122,19 @@ fn the_history_page_brings_back_a_deleted_file_and_an_old_version() {
             ("path", "notes/plan.txt"),
         ]),
     );
-    assert!(restored.contains("Saved as “notes/plan.txt”"), "{restored}");
+    assert!(
+        restored.contains("Saved as “notes/plan.txt” and sent to the other devices."),
+        "{restored}"
+    );
+    // The restore syncs at once, so the answer no longer offers it as deleted.
+    assert!(
+        restored.contains("No file was deleted from this folder."),
+        "a second click must not be offered: {restored}"
+    );
     assert_eq!(
         fs::read(docs.join("notes/plan.txt")).expect("back"),
         b"second, longer"
     );
-    sync();
     let after = http(host, "GET", &format!("{base}history?lane="), "");
     assert!(
         after.contains("No file was deleted from this folder."),
@@ -184,4 +191,31 @@ fn the_history_page_brings_back_a_deleted_file_and_an_old_version() {
 
     let unknown = http(host, "GET", &format!("{base}history?lane=nope"), "");
     assert!(unknown.contains("role=\"alert\""), "{unknown}");
+
+    // A name that ends in a space comes back with that exact name.
+    fs::write(docs.join("edge .txt"), b"edge").expect("edge");
+    sync();
+    fs::remove_file(docs.join("edge .txt")).expect("delete edge");
+    sync();
+    let edge_history = http(host, "GET", &format!("{base}history?lane="), "");
+    let edge = snapshots(&edge_history);
+    assert_eq!(edge.len(), 1, "{edge_history}");
+    let edge_back = http(
+        host,
+        "POST",
+        &format!("{base}history/restore"),
+        &form(&[("lane", ""), ("snapshot", &edge[0]), ("path", "edge .txt")]),
+    );
+    assert!(edge_back.contains("Saved as “edge .txt”"), "{edge_back}");
+    assert_eq!(
+        fs::read(docs.join("edge .txt")).expect("edge back"),
+        b"edge"
+    );
+
+    // A folder on a disk that is not there is not created by opening its history.
+    let moved = root.path().join("Documentos-fora");
+    fs::rename(&docs, &moved).expect("disconnect");
+    let away = http(host, "GET", &format!("{base}history?lane="), "");
+    assert!(away.contains("role=\"alert\""), "{away}");
+    assert!(!docs.exists(), "the missing folder stays missing");
 }

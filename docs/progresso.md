@@ -12,9 +12,25 @@ Continuação do trabalho do OpenCode na branch `feat/open-on-both-devices`, sob
 
 **Provas.** `history::a_removed_file_and_an_old_version_come_back_without_touching_the_current_one`, com dois aparelhos por `sync_folder`: duas versões, exclusão propagada, apagado trazido de volta e reenviado ao outro aparelho, versão antiga salva ao lado duas vezes sem sobrescrever, caminho com `..` recusado. `history_page::the_history_page_brings_back_a_deleted_file_and_an_old_version`, por HTTP real na página do desktop. Resultado do check e da japu: ver “Verificação” abaixo.
 
-**Bug corrigido: script do painel do desktop.** No `HEAD`, o script do painel tinha uma chave a mais depois do `i.focus()` do seletor de pastas. Em inglês, `didn't` também fechava a string JS entre aspas simples. Com isso, o script inteiro não rodava: o botão Escolher, o revelar de Trocar senha de recuperação…, a confirmação de Desconectar e o Sincronizando… ficavam mortos. Corrigi a chave, e os textos que entram no script agora passam por `js_text` (literal JSON). O `the_device_page_adds_stops_and_disconnects` confere o literal em inglês.
+**Bug corrigido: script do painel do desktop.** No `HEAD`, o script do painel tinha uma chave a mais depois do `i.focus()` do seletor de pastas. Em inglês, `didn't` também fechava a string JS entre aspas simples. Com isso, o script inteiro não rodava: o botão Escolher, o revelar de Trocar senha de recuperação…, a confirmação de Desconectar e o Sincronizando… ficavam mortos. Corrigi a chave, e os dois textos daquele script (o aviso do seletor e o “Escolhendo…”) agora passam por `js_text` (literal JSON). Os outros rótulos interpolados em JavaScript (`busy(this,'…')`, `toast('…')`, o rótulo Fechar) seguem entre aspas simples e hoje não têm apóstrofo; convertê-los fica como pendência. O `the_device_page_adds_stops_and_disconnects` confere o literal em inglês.
 
 **Verificação.** A japu (Firefox) rodou sobre o `examples/setup_preview`, com configuração descartável, cofre em memória e arquivos fictícios. `verify` do painel e de `history`: PASS em 1440×900, 768×1024 e 390×844, sem erro de JS nem de console; antes da correção acima, o painel dava FAIL com `SyntaxError`. `run`: painel → histórico → **Trazer de volta** (o arquivo apagado voltou à pasta) e histórico → arquivo → **Salvar uma cópia ao lado** (`plano (AAAA-MM-DD HH.MM).txt` criado ao lado do atual). Ambos PASS. A página de versões não passou por `verify` direto, porque a japu recusa URL com query; ela foi coberta pelo `run`. `RESTIC_BIN=… cargo satchel check` na árvore local sobre `2b5acab`: fmt, clippy e 124 testes passaram, 0 falharam e 2 foram ignorados (o de sempre e o do bug conhecido abaixo). Android, iOS e o Drive real não rodaram nesta sessão.
+
+**Revisão com Cururu (2026-12-28).** Foram revisados os commits `2b5acab..7356275` (a frase de recuperação e o histórico), em 4 chunks lidos pelo `opencode-go/deepseek-v4.1-flash`, com 16 achados registrados por `assemble_review`. Corrigidos:
+- `folder_history` recriava uma pasta desconectada (o `Client::open` cria a pasta); agora ela responde Unreachable;
+- `file_versions` punha fora de ordem o conteúdo que volta (A → B → A); agora cada conteúdo vale pela aparição mais recente;
+- depois de **Trazer de volta**, a página ainda oferecia o arquivo como apagado, e um segundo clique duplicava; agora a restauração sincroniza na hora;
+- o caminho do formulário era cortado nas pontas (`trim`), o que quebrava nomes com espaço no fim;
+- o roteiro do teste Google: a ordem da exclusão, o `~` no caminho, a sincronização do Android antes de desligar, o `.xcconfig` do iPhone e a remoção no Drive pela bandeja;
+- a premissa da retenção sobre celulares principais;
+- o onboarding, que negava a tela de histórico;
+- a frase sobre `js_text` neste arquivo.
+
+Depois da revisão, o botão de restaurar passou a ficar desativado enquanto a restauração roda. Na japu (build release), as verificações do painel e do histórico e o fluxo de trazer de volta passaram. O fluxo de salvar uma versão ao lado terminou em FAIL no último `expect`, que espera até 3 s. A restauração com a sincronização leva cerca de 4 s; por curl, a resposta trouxe “Saved as … and sent to the other devices” e a cópia foi criada. O tempo vem de cada ação reabrir o repositório com derivação de chave: um “Sincronizar agora” sem mudança leva 3,6 s, e abrir o histórico leva 1,5 s. Esse custo já existia e fica como pendência de desempenho.
+
+Ficam para depois:
+- o custo de `load_snaps` listar a árvore mais nova de cada aparelho também em `file_versions` e `restore_version`; o comentário foi corrigido;
+- dois testes iOS: o `recovery_format` sem asserção de texto e o helper que não confere o checksum BIP-39. Os dois pedem o Mac mini.
 
 **Bugs encontrados, não corrigidos.**
 

@@ -14,7 +14,7 @@ O convite por QR/código continua disponível nos armazenamentos que já o supor
 
 Apagar um arquivo num aparelho tira ele dos outros, mas o Satchel não apaga snapshots: a versão anterior continua no repositório. No desktop, no painel, cada pasta tem **Versões antigas e arquivos apagados**:
 
-- **Arquivos apagados** lista o que nenhum aparelho mantém mais, com a data e o tamanho da última versão. **Trazer de volta para a pasta** grava essa versão onde o arquivo estava. A próxima sincronização envia para os outros aparelhos.
+- **Arquivos apagados** lista o que nenhum aparelho mantém mais, com a data e o tamanho da última versão. **Trazer de volta para a pasta** grava essa versão onde o arquivo estava e sincroniza na hora. Se essa sincronização falhar, o arquivo fica na pasta e vai na próxima.
 - **Arquivos na pasta** abre as versões de um arquivo, da mais nova para a mais antiga. **Salvar uma cópia ao lado** grava a versão escolhida com a data no nome, como `plano (2026-12-20 14.03).txt`. O arquivo atual não é tocado, e uma segunda cópia ganha um número em vez de sobrescrever a primeira.
 
 Nos celulares essa tela ainda não existe: restaure pelo desktop ou pelo restic. Nada disso apaga histórico. A proposta de retenção está em [retencao.md](retencao.md).

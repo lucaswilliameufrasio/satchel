@@ -20,14 +20,15 @@ use super::{
 use crate::Error;
 use crate::format::{Location, open_indexed};
 
-/// One distinct content a file had. Rows with the same bytes are folded into the first.
+/// One distinct content a file had. Rows with the same bytes are folded into one.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FileVersion {
-    /// Snapshot that first held these bytes. Pass it to [`restore_version`].
+    /// Newest snapshot that held these bytes. Pass it to [`restore_version`].
     pub snapshot_id: String,
     /// Opaque id of the device that wrote that snapshot.
     pub device_id: String,
-    /// Time of that snapshot, as seconds since the Unix epoch.
+    /// Time of that snapshot, as seconds since the Unix epoch. Contents that
+    /// came back (A, then B, then A again) sort by their latest appearance.
     pub time_unix: i64,
     /// Size in bytes.
     pub size: u64,
@@ -49,7 +50,8 @@ pub struct RemovedFile {
 /// Every distinct version of `path` in one folder, newest first.
 ///
 /// `lane` is the folder id: `None` for the repository's first folder. A path
-/// that never existed gives an empty list. Only the trees on the path are read.
+/// that never existed gives an empty list. Besides the newest file list of each
+/// device, which every repository read loads, only the trees on the path are read.
 pub fn file_versions(
     location: &Location,
     password: &str,
@@ -58,7 +60,8 @@ pub fn file_versions(
 ) -> Result<Vec<FileVersion>, Error> {
     let path = normalize_path(path)?;
     let repo = open_indexed(location, password)?;
-    let snaps = oldest_first(load_snaps(&repo, Lanes::One(lane))?);
+    let mut snaps = oldest_first(load_snaps(&repo, Lanes::One(lane))?);
+    snaps.reverse();
     let mut seen_trees = BTreeSet::new();
     let mut seen_content: BTreeSet<Vec<DataId>> = BTreeSet::new();
     let mut versions = Vec::new();
@@ -78,7 +81,6 @@ pub fn file_versions(
             });
         }
     }
-    versions.reverse();
     Ok(versions)
 }
 

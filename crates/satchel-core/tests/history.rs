@@ -163,3 +163,35 @@ fn a_removed_file_and_an_old_version_come_back_without_touching_the_current_one(
             .is_empty()
     );
 }
+
+#[test]
+fn content_that_comes_back_is_listed_as_the_newest_version() {
+    let workspace = tempdir().expect("temp dir");
+    let repository = workspace.path().join("repository");
+    fs::create_dir_all(&repository).expect("repository");
+    let location = Location::Directory(repository);
+    let device = DeviceId::generate();
+    init(&location, PASSWORD, &device).expect("init");
+    let work = workspace.path().join("work");
+    fs::create_dir_all(&work).expect("work");
+
+    for content in [&b"alpha"[..], b"beta, longer", b"alpha"] {
+        fs::write(work.join("note.txt"), content).expect("write");
+        sync_folder(&location, PASSWORD, &device, &work).expect("sync");
+    }
+    let versions = file_versions(&location, PASSWORD, None, "note.txt").expect("versions");
+    assert_eq!(versions.len(), 2, "{versions:?}");
+    assert!(
+        versions[0].time_unix > versions[1].time_unix,
+        "newest first"
+    );
+    assert_eq!(
+        read_version(&location, PASSWORD, &versions[0].snapshot_id, "note.txt").expect("newest"),
+        b"alpha",
+        "the content in the folder now is the newest row"
+    );
+    assert_eq!(
+        read_version(&location, PASSWORD, &versions[1].snapshot_id, "note.txt").expect("older"),
+        b"beta, longer"
+    );
+}

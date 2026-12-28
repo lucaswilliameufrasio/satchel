@@ -18,7 +18,7 @@
 2. **Nunca apagar**, independentemente da regra:
    - o snapshot mais novo de cada aparelho e pasta, que é o cursor da sincronização;
    - snapshots citados por um **Baixar agora** (`once`) ou por uma **marca de conflito** (`conflicts.snapshot_id`) que ainda esteja publicada.
-3. **Só um aparelho principal executa**, porque apagar exige a credencial de manutenção (os celulares não têm). No Drive, qualquer aparelho tem o token; a regra é do app.
+3. **Só um aparelho principal executa.** Principal é quem criou o repositório ou virou principal com a frase, inclusive um celular. Os membros não recebem a credencial de manutenção. No Drive, qualquer aparelho tem o token, então a restrição é uma regra do app por papel, não uma falta de permissão.
 4. **Primeiro manual, com prévia.** Um botão **Limpar histórico antigo…** no desktop mostra quantos snapshots saem, quanto espaço deve liberar e o que deixa de ser recuperável, e pede confirmação. A limpeza automática (mensal) só entra depois de algumas execuções manuais conferidas.
 5. **Prune com trava exclusiva e numa janela calma.** O `prune` apaga packs e precisa da trava exclusiva do repositório. Um celular que sincroniza nesse momento recebe erro de trava e tenta de novo na rodada seguinte.
 

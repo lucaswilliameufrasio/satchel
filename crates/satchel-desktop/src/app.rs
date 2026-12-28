@@ -1195,6 +1195,10 @@ impl Desktop {
         lane: Option<&str>,
     ) -> Result<FolderHistory, Error> {
         let (profile, folder) = self.kept_folder(lane)?;
+        // Opening a client creates its folder: a disconnected disk must stay missing.
+        if !folder.path.is_dir() {
+            return Err(Error::Unreachable { path: folder.path });
+        }
         let password = self.sync_password(store)?;
         let location = self.open_location(store)?;
         let client = Client::open(profile.device_id.clone(), &folder.path, password.clone())?
@@ -1230,14 +1234,17 @@ impl Desktop {
     /// Write one version from the history into the folder and say where it went.
     ///
     /// A removed file goes back to its place; an old version of a file that is
-    /// there goes beside it with the date in the name. The next sync sends it.
+    /// there goes beside it with the date in the name. A sync follows at once,
+    /// so the history stops listing the file as removed; when that sync fails,
+    /// the file is still written and the next one sends it. Returns the path and
+    /// whether the sync worked.
     pub fn restore_version(
         &mut self,
         store: &dyn SecretStore,
         lane: Option<&str>,
         snapshot_id: &str,
         path: &str,
-    ) -> Result<String, Error> {
+    ) -> Result<(String, bool), Error> {
         let (_, folder) = self.kept_folder(lane)?;
         let password = self.sync_password(store)?;
         let location = self.open_location(store)?;
@@ -1250,7 +1257,8 @@ impl Desktop {
             &folder.path,
         )?;
         self.quiet = None;
-        Ok(written)
+        let synced = self.publish(store).is_ok();
+        Ok((written, synced))
     }
 
     fn kept_folder(&self, lane: Option<&str>) -> Result<(&Profile, SyncedFolder), Error> {
