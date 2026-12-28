@@ -1095,12 +1095,12 @@ struct RecoveryPage: View {
                     .foregroundStyle(SatchelInk.secondary)
             }
             ProductCard {
-                Text(groupedHex(password))
+                Text(password)
                     .font(.system(.body, design: .monospaced))
                     .foregroundStyle(SatchelInk.ink)
                     .accessibilityIdentifier("recovery-password")
             }
-            Text(String(localized: "The spaces are only for reading. The password has none; Copy copies it without them.", bundle: .copy, locale: .copy))
+            Text(String(localized: "Save all 24 words in order, with a space between words.", bundle: .copy, locale: .copy))
                 .font(.footnote)
                 .foregroundStyle(SatchelInk.secondary)
             WideButton(title: String(localized: "Copy", bundle: .copy, locale: .copy), primary: false, id: "recovery-copy") {
@@ -1191,6 +1191,8 @@ func createFailureCopy(_ reason: String) -> String {
         return String(localized: "Google sign-in did not finish. Try again.", bundle: .copy, locale: .copy)
     case "recovery":
         return String(localized: "Could not verify ownership. Check the password, storage credentials and connection.", bundle: .copy, locale: .copy)
+    case "recovery_format":
+        return String(localized: "Enter the 24 recovery words in the saved order, or the old 64-character hexadecimal password.", bundle: .copy, locale: .copy)
     case "protection":
         return String(localized: "The storage refused: turn on bucket versioning and remove lifecycle rules that delete objects.", bundle: .copy, locale: .copy)
     case "denied":

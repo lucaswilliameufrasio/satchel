@@ -269,7 +269,7 @@ internal fun RecoveryScreen(password: String, @StringRes warning: Int?, onDone: 
             }
             ProductCard {
                 Text(
-                    groupedHex(password),
+                    password,
                     fontFamily = FontFamily.Monospace,
                     style = MaterialTheme.typography.titleMedium,
                 )

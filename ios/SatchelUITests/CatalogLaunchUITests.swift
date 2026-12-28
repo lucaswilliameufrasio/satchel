@@ -48,6 +48,15 @@ private struct Lang {
 }
 
 final class CatalogLaunchUITests: XCTestCase {
+    /// The displayed BIP-39 phrase must already be usable as the restic password.
+    private func assertRecoveryPhrase(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
+        let words = label.split(separator: " ", omittingEmptySubsequences: false)
+        XCTAssertEqual(words.count, 24, file: file, line: line)
+        XCTAssertTrue(words.allSatisfy { word in
+            !word.isEmpty && word.allSatisfy { $0.isASCII && $0.isLowercase && $0.isLetter }
+        }, "recovery phrase must be lowercase English words", file: file, line: line)
+    }
+
     private func launch(_ app: XCUIApplication, _ lang: Lang, _ arguments: [String]) {
         app.launchArguments = arguments + ["-AppleLanguages", lang.languages, "-AppleLocale", lang.locale]
         app.launch()
@@ -199,12 +208,7 @@ final class CatalogLaunchUITests: XCTestCase {
         submit.tap()
         let password = app.descendants(matching: .any)["recovery-password"]
         XCTAssertTrue(password.waitForExistence(timeout: 60), "recovery password did not appear")
-        // The screen groups the hex by four to read it back; the password itself has no spaces.
-        let shown = password.label.replacingOccurrences(of: " ", with: "")
-        proof("recovery-length \(shown.count)")
-        let hex = try NSRegularExpression(pattern: "^[0-9a-f]{64}$")
-        let range = NSRange(shown.startIndex..<shown.endIndex, in: shown)
-        XCTAssertNotNil(hex.firstMatch(in: shown, range: range))
+        assertRecoveryPhrase(password.label)
         app.descendants(matching: .any)["recovery-done"].tap()
         openDevices(app)
         let invite = app.descendants(matching: .any)["show-invite"]
@@ -233,7 +237,7 @@ final class CatalogLaunchUITests: XCTestCase {
         submit.tap()
         let first = app.descendants(matching: .any)["recovery-password"]
         XCTAssertTrue(first.waitForExistence(timeout: 60))
-        let old = first.label.replacingOccurrences(of: " ", with: "")
+        let old = first.label
         app.descendants(matching: .any)["recovery-done"].tap()
 
         openDevices(app)
@@ -245,10 +249,10 @@ final class CatalogLaunchUITests: XCTestCase {
         now.tap()
         let second = app.descendants(matching: .any)["recovery-password"]
         XCTAssertTrue(second.waitForExistence(timeout: 60), "new password did not appear")
-        let fresh = second.label.replacingOccurrences(of: " ", with: "")
-        XCTAssertEqual(fresh.count, 64)
-        XCTAssertNotEqual(fresh, old)
-        proof("recovery-changed \(old.prefix(4))… -> \(fresh.prefix(4))…")
+        let fresh = second.label
+        assertRecoveryPhrase(fresh)
+        XCTAssertTrue(fresh != old)
+        proof("recovery phrase changed")
         app.descendants(matching: .any)["recovery-done"].tap()
         // The catalog opens again with the new grant from the Keychain, and the password is gone.
         XCTAssertTrue(app.descendants(matching: .any)["manage-devices"].waitForExistence(timeout: 60))
@@ -395,7 +399,7 @@ final class CatalogLaunchUITests: XCTestCase {
         submit.tap()
         let password = app.descendants(matching: .any)["recovery-password"]
         XCTAssertTrue(password.waitForExistence(timeout: 60), "recovery password did not appear on a protected bucket")
-        XCTAssertEqual(password.label.replacingOccurrences(of: " ", with: "").count, 64)
+        assertRecoveryPhrase(password.label)
         app.descendants(matching: .any)["recovery-done"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["manage-devices"].waitForExistence(timeout: 60))
         proof("object storage created prefix \(prefix)")

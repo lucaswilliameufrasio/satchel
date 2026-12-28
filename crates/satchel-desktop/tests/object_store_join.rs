@@ -189,7 +189,7 @@ fn second_desktop_joins_a_bucket_and_both_sync() {
     // With the main device gone, the member becomes main: both secrets are checked first.
     let wrong = second.become_main(
         &second_store,
-        "not-the-recovery-password",
+        &satchel_core::generate_recovery_password(),
         Some(AccessPair {
             access_key_id: ACCESS_KEY.to_string(),
             secret_access_key: SECRET_KEY.to_string(),

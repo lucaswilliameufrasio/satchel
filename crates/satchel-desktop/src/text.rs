@@ -276,6 +276,10 @@ pub fn describe(language: Language, err: &Error) -> String {
             ),
         },
         Error::Device(core) => match core {
+            Core::RecoveryFormat => l(
+                "Enter the 24 recovery words in the saved order, or the old 64-character hexadecimal password.",
+                "Digite as 24 palavras de recuperação na ordem salva ou a senha hexadecimal antiga de 64 caracteres.",
+            ),
             Core::ObjectProtection => l(
                 "The bucket needs versioning on and no lifecycle rule that deletes objects. On R2, \
                  which has no versioning, only the lifecycle rule counts: remove the rule that \

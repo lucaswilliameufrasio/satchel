@@ -85,6 +85,7 @@ struct ProductScreen<Content: View>: View {
                 Text(title)
                     .font(.largeTitle.weight(.semibold))
                     .foregroundStyle(SatchelInk.ink)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
             }
             .padding(.horizontal, 20)

@@ -36,7 +36,7 @@ class RecoveryChangeDeviceTest {
             commit = { old, new -> NativeCatalog.recoveryCommit(old, new) },
         )
         assertNotNull(fresh)
-        assertEquals(64, fresh!!.length)
+        assertEquals(24, fresh!!.split(' ').size)
         assertNotEquals(oldPassword, fresh)
         val newGrant = vault.read()!!
         assertTrue(newGrant.contains(fresh))

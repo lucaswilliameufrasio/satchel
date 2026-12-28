@@ -540,34 +540,40 @@ impl Desktop {
             name: profile::computer_name(),
         };
         profile::check_new(&self.config_dir, &profile)?;
-        if exists {
-            if recovery.is_empty() {
-                return Err(Error::NotTheRecovery);
-            }
-            satchel_core::verify_recovery_password(&location, recovery)
+        let recovery = if exists {
+            let recovery = satchel_core::normalize_recovery_password(recovery)?;
+            satchel_core::verify_recovery_password(&location, &recovery)
                 .map_err(|_| Error::NotTheRecovery)?;
+            Some(recovery)
         } else if !recovery.is_empty() {
             return Err(Error::Grant);
-        }
+        } else {
+            None
+        };
         store.put(Account::GoogleRefreshToken, refresh_token)?;
-        let password = generate_recovery_password();
-        if exists {
-            store.put(Account::DeviceKeyPassword, &password)?;
-            let key = satchel_core::add_device_key(&location, recovery, &device_id, &password)?;
+        let recovery_password = if let Some(recovery) = recovery {
+            let key = provision_device_key(&location, &recovery, &device_id)?;
+            if let Err(error) = store.put(Account::DeviceKeyPassword, &key.device_key_password) {
+                satchel_core::remove_device_key(&location, &recovery, &key.key_id)?;
+                return Err(error);
+            }
             match profile::create_with(&self.config_dir, profile) {
                 Ok(profile) => self.profile = Some(profile),
                 Err(error) => {
-                    satchel_core::remove_device_key(&location, recovery, &key)?;
+                    satchel_core::remove_device_key(&location, &recovery, &key.key_id)?;
                     return Err(error);
                 }
             }
+            String::new()
         } else {
+            let password = generate_recovery_password();
             store.put(Account::RecoveryPassword, &password)?;
             satchel_core::init(&location, &password, &device_id)?;
             self.profile = Some(profile::create_with(&self.config_dir, profile)?);
-        }
+            password
+        };
         Ok(CreatedProfile {
-            recovery_password: if exists { String::new() } else { password },
+            recovery_password,
             protection: SetupCheck::Unprotected,
         })
     }
@@ -1045,6 +1051,8 @@ impl Desktop {
         if profile.role == Role::Maintainer {
             return Ok(());
         }
+        let recovery_password = satchel_core::normalize_recovery_password(recovery_password)?;
+        let recovery_password = recovery_password.as_str();
         let (maintenance_json, limited) = match (&profile.object_store, maintenance) {
             (Some(_), Some(pair)) => {
                 if pair.access_key_id.is_empty() || pair.secret_access_key.is_empty() {
@@ -1966,7 +1974,21 @@ mod tests {
             .connect_drive(&creator_store, folder.clone(), location(), "test-token", "")
             .unwrap()
             .recovery_password;
+        std::fs::write(
+            folder.join("example.txt"),
+            "bytes from the original computer",
+        )
+        .unwrap();
+        satchel_core::sync_folder(
+            &location(),
+            &recovery,
+            &creator.profile().unwrap().device_id,
+            &folder,
+        )
+        .unwrap();
         drop(creator);
+        let other_folder = root.path().join("other-files");
+        std::fs::create_dir(&other_folder).unwrap();
         let store = crate::MemoryStore::default();
         let mut second = Desktop::open(root.path().join("second")).unwrap();
         assert!(
@@ -1975,14 +1997,34 @@ mod tests {
                 .is_err()
         );
         assert!(store.get(Account::GoogleRefreshToken).unwrap().is_none());
+        let typed = recovery.split_whitespace().collect::<Vec<_>>().join("  ");
         second
-            .connect_drive(&store, folder, location(), "another-token", &recovery)
+            .connect_drive(
+                &store,
+                other_folder.clone(),
+                location(),
+                "another-token",
+                &typed.to_uppercase(),
+            )
             .unwrap();
         assert_eq!(second.profile().unwrap().role, Role::Member);
         assert!(store.get(Account::RecoveryPassword).unwrap().is_none());
         let password = store.get(Account::DeviceKeyPassword).unwrap().unwrap();
         assert!(satchel_core::verify_recovery_password(&location(), &password).is_err());
-        assert_ne!(password, recovery);
+        assert!(password != recovery);
+        let profile = std::fs::read_to_string(root.path().join("second/profile.json")).unwrap();
+        assert!(!profile.contains(&recovery));
+        satchel_core::sync_folder(
+            &location(),
+            &password,
+            &second.profile().unwrap().device_id,
+            &other_folder,
+        )
+        .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(other_folder.join("example.txt")).unwrap(),
+            "bytes from the original computer"
+        );
     }
 
     #[test]

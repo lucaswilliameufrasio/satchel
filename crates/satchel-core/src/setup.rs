@@ -113,15 +113,30 @@ impl std::fmt::Debug for CreatedRepository {
     }
 }
 
-/// Random recovery password: 32 bytes as lowercase hex.
+/// A 24-word English BIP-39 phrase used directly as the restic password.
 pub fn generate_recovery_password() -> String {
     let mut bytes = [0_u8; 32];
     rand::rng().fill_bytes(&mut bytes);
-    let mut text = String::with_capacity(64);
-    for byte in bytes {
-        text.push_str(&format!("{byte:02x}"));
+    bip39::Mnemonic::from_entropy(&bytes)
+        .expect("BIP-39 accepts 32 bytes")
+        .to_string()
+}
+
+/// Canonicalize a recovery input without changing the password used by restic.
+/// Legacy hex can still be pasted in groups. A phrase retains its word order.
+pub fn normalize_recovery_password(input: &str) -> Result<String, Error> {
+    let words: Vec<_> = input.split_whitespace().collect();
+    let hex: String = words.concat();
+    if hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Ok(hex.to_ascii_lowercase());
     }
-    text
+    if words.len() != 24 {
+        return Err(Error::RecoveryFormat);
+    }
+    let phrase = words.join(" ").to_ascii_lowercase();
+    bip39::Mnemonic::parse_in_normalized(bip39::Language::English, &phrase)
+        .map_err(|_| Error::RecoveryFormat)?;
+    Ok(phrase)
 }
 
 /// A key written for another device. The password goes to that device and nowhere else.
@@ -151,7 +166,7 @@ pub fn provision_device_key(
     opener: &str,
     device_id: &DeviceId,
 ) -> Result<ProvisionedKey, Error> {
-    let device_key_password = generate_recovery_password();
+    let device_key_password = hex::encode(rand::random::<[u8; 32]>());
     let key_id = add_device_key(location, opener, device_id, &device_key_password)?;
     Ok(ProvisionedKey {
         key_id,
@@ -217,13 +232,30 @@ mod tests {
         let setup = StorageSetup::directory(root.join("repo"));
         let device = DeviceId::generate();
         let password = generate_recovery_password();
-        assert_eq!(password.len(), 64);
+        assert_eq!(password.split_whitespace().count(), 24);
         let made = create_repository(&setup, &device, &password).expect("create");
         assert_eq!(made.protection, SetupCheck::Unprotected);
         assert!(root.join("repo/config").is_file());
         let again = create_repository(&setup, &device, &password);
         assert!(matches!(again, Err(Error::RepositoryExists)));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn recovery_input_accepts_formatting_but_checks_words_and_order() {
+        let mut words = vec!["abandon"; 23];
+        words.push("art");
+        let phrase = words.join(" ");
+        assert!(
+            normalize_recovery_password(&format!(" \t{}\n", words.join("\t\n").to_uppercase()))
+                .is_ok_and(|normalized| normalized == phrase)
+        );
+        assert!(normalize_recovery_password(&phrase.replace("art", "typo")).is_err());
+        words.swap(0, 23);
+        assert!(normalize_recovery_password(&words.join(" ")).is_err());
+        assert!(normalize_recovery_password(&words[1..].join(" ")).is_err());
+        let legacy = vec!["C0DE"; 16].join(" ");
+        assert!(normalize_recovery_password(&legacy).is_ok_and(|value| value == "c0de".repeat(16)));
     }
 
     #[test]

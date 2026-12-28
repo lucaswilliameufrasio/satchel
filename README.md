@@ -62,7 +62,7 @@ Ao preparar uma distribuição, use o cliente OAuth do projeto que será mantido
 
 Para testar com uma conta real, siga o [roteiro de verificação em aparelhos](docs/verificacao-em-aparelhos.md#4-usar-a-cota-do-google-drive-e-recuperar-em-outro-aparelho). Para gerar e publicar builds Android e iOS com `mobile-release`, siga o [guia de publicação](docs/publicacao-mobile.md).
 
-Em repositórios criados antes da distinção entre chave de aparelho e chave de recuperação, ambas tinham o mesmo formato. Para habilitar a autorização de outro administrador, use **Alterar senha de recuperação** em um aparelho administrador já configurado e guarde a nova senha. Os arquivos e as chaves dos aparelhos pareados continuam válidos.
+Em repositórios criados antes da distinção entre chave de aparelho e chave de recuperação, ambas tinham o mesmo formato. Para habilitar a autorização de outro administrador, use **Trocar senha de recuperação** em um aparelho administrador já configurado e guarde a nova senha. Os arquivos e as chaves dos aparelhos pareados continuam válidos.
 
 O plano e o andamento estão em [`docs/plano.md`](docs/plano.md) e [`docs/progresso.md`](docs/progresso.md).
 

@@ -1,6 +1,12 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Enter the 24 recovery words in the saved order, or the old 64-character hexadecimal password.": {
+      "localizations": {"pt-BR": {"stringUnit": {"state": "translated", "value": "Digite as 24 palavras de recuperação na ordem salva ou a senha hexadecimal antiga de 64 caracteres."}}}
+    },
+    "Save all 24 words in order, with a space between words.": {
+      "localizations": {"pt-BR": {"stringUnit": {"state": "translated", "value": "Guarde as 24 palavras na ordem, com um espaço entre elas."}}}
+    },
     "This device could not save its access key. Your recovery password still works. Unlock the device and try again.": {
       "localizations": {"pt-BR": {"stringUnit": {"state": "translated", "value": "Este aparelho não conseguiu guardar a chave de acesso. Sua senha de recuperação continua válida. Desbloqueie o aparelho e tente novamente."}}}
     },

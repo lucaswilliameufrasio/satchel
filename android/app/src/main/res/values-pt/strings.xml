@@ -173,7 +173,8 @@
     <string name="invite_code_typed">Código digitado: %1$s</string>
     <string name="invite_code_here">Código desta tela: %1$s</string>
     <string name="approve_check">Aprove só se este for o seu aparelho e o código digitado for o desta tela.</string>
-    <string name="recovery_spaces">Os espaços são só para ler. A senha não tem espaços; Copiar copia sem eles.</string>
+    <string name="recovery_spaces">Guarde as 24 palavras na ordem, com um espaço entre elas.</string>
+    <string name="recovery_format">Digite as 24 palavras de recuperação na ordem salva ou a senha hexadecimal antiga de 64 caracteres.</string>
     <string name="sample_note">Exemplo: estes arquivos são uma amostra guardada neste celular. Os seus aparecem aqui depois de criar ou entrar num repositório.</string>
     <string name="catalog_empty_unpaired">Os seus arquivos aparecem aqui depois de criar um repositório ou entrar num que já existe.</string>
     <string name="field_cloudflare_token">Token da API da Cloudflare (opcional)</string>

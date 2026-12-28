@@ -93,6 +93,7 @@ internal fun createFailureCopy(reason: String): Int = when (reason) {
     "drive_missing" -> R.string.drive_missing
     "google" -> R.string.google_not_connected
     "recovery" -> R.string.verify_failed
+    "recovery_format" -> R.string.recovery_format
     "protection" -> R.string.create_failed_protection
     "denied" -> R.string.create_failed_denied
     "exists" -> R.string.create_failed_exists

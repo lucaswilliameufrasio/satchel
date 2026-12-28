@@ -22,7 +22,11 @@ fn changing_the_recovery_password_keeps_devices_and_drops_the_old_one() {
     let holder = DeviceId::parse(HOLDER).expect("holder");
     let phone = DeviceId::parse(PHONE).expect("phone");
     let location = Location::Directory(repository.clone());
-    let (old, new, device_password) = ("old-recovery", "new-recovery", "device-key-password");
+    let old = "0123456789abcdef".repeat(4);
+    let old = old.as_str();
+    let phrase = satchel_core::generate_recovery_password();
+    let new = phrase.as_str();
+    let device_password = "device-key-password";
 
     init(&location, old, &holder).expect("init");
     let mut client = Client::open(holder.clone(), &work, old).expect("holder");
@@ -31,6 +35,12 @@ fn changing_the_recovery_password_keeps_devices_and_drops_the_old_one() {
     client.set_clock(1_700_000_100).expect("clock");
     client.sync(&location).expect("sync");
     drop(client);
+    assert!(restic_restore(
+        &repository,
+        &cache,
+        &workspace.path().join("legacy"),
+        old
+    ));
     let phone_key = add_device_key(&location, old, &phone, device_password).expect("phone key");
     assert_eq!(key_names(&repository).len(), 2);
 

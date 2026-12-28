@@ -7,6 +7,7 @@ rust-version.workspace = true
 description = "Encrypted, versioned file sync on a restic repository."
 
 [dependencies]
+bip39 = { version = "3.0.0", default-features = false, features = ["zeroize"] }
 hex = "0.4"
 hmac = "0.12"
 rand = "0.10.3"

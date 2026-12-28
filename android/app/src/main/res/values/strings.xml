@@ -186,7 +186,8 @@
     <string name="invite_code_typed">Code typed: %1$s</string>
     <string name="invite_code_here">Code on this screen: %1$s</string>
     <string name="approve_check">Approve only if this is your device and the code it typed is the one on this screen.</string>
-    <string name="recovery_spaces">The spaces are only for reading. The password has none; Copy copies it without them.</string>
+    <string name="recovery_spaces">Save all 24 words in order, with a space between words.</string>
+    <string name="recovery_format">Enter the 24 recovery words in the saved order, or the old 64-character hexadecimal password.</string>
     <string name="sample_note">Example: these files are a sample kept on this phone. Yours show up here after you create or join a repository.</string>
     <string name="catalog_empty_unpaired">Your files show up here after you create a repository or join one that already exists.</string>
     <string name="field_cloudflare_token">Cloudflare API token (optional)</string>

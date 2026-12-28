@@ -1,7 +1,7 @@
 //! The page that creates a repository or joins one.
 //!
 //! A tray menu has no text fields, so the menu opens this page. It listens on
-//! `127.0.0.1` only, answers only to its own host name, and every path starts
+//! `127.0.0.1` only and answers only to its own host name. Setup paths start
 //! with a random token. The recovery password appears once, in the answer to
 //! the create form, and is not written anywhere by this module.
 
@@ -118,7 +118,7 @@ fn drive_confirmation(
     home: &str,
     ticket: &str,
     exists: bool,
-    retry: bool,
+    retry: Option<&Error>,
 ) -> String {
     let question = if exists {
         lang.pick("We found your encrypted files. Enter your recovery password to open them on this computer.", "Encontramos seus arquivos cifrados. Digite a senha de recuperação para abri-los neste computador.")
@@ -133,14 +133,8 @@ fn drive_confirmation(
     } else {
         String::new()
     };
-    let error = if retry {
-        format!(
-            "<p role=\"alert\">{}</p>",
-            lang.pick(
-                "This password did not open the recovery key. Check your saved password.",
-                "Esta senha não abriu a chave de recuperação. Confira a senha que você guardou."
-            )
-        )
+    let error = if let Some(error) = retry {
+        format!("<p role=\"alert\">{}</p>", escape(&describe(lang, error)))
     } else {
         String::new()
     };
@@ -182,9 +176,7 @@ fn finish_drive<S: SecretStore>(
     }
     let setup = pending.take().expect("matched");
     drop(pending);
-    let recovery = field(form, "recovery")
-        .split_whitespace()
-        .collect::<String>();
+    let recovery = field(form, "recovery").trim();
     let client_file = lock(&shared.desktop).google_client_file();
     let result = crate::google::Registration::load(&client_file)
         .ok_or(Error::MissingSecret)
@@ -194,7 +186,7 @@ fn finish_drive<S: SecretStore>(
                 setup.folder.clone(),
                 reg.location(&setup.refresh),
                 &setup.refresh,
-                &recovery,
+                recovery,
             )
         });
     match result {
@@ -203,8 +195,8 @@ fn finish_drive<S: SecretStore>(
             lang.pick("You need both this password and your Google account to recover your files.", "Para recuperar seus arquivos, você precisa desta senha e do acesso à sua conta Google."),
             secret_block(lang, &created.recovery_password), saved_button(lang, &home))),
         Ok(_) => dashboard(shared, lang, Some(Notice::Done(lang.pick("Google Drive connected.", "Google Drive conectado.").into()))),
-        Err(Error::NotTheRecovery) => {
-            let body = drive_confirmation(lang, &home, &setup.ticket, true, true);
+        Err(error @ (Error::NotTheRecovery | Error::Device(satchel_core::Error::RecoveryFormat))) => {
+            let body = drive_confirmation(lang, &home, &setup.ticket, true, Some(&error));
             lock(&shared.drive_setup).get_or_insert(setup);
             body
         }
@@ -241,6 +233,9 @@ fn serve<S: SecretStore>(mut stream: TcpStream, shared: &Shared<S>) -> std::io::
             ),
         );
         return respond(&mut stream, 403, "text/html; charset=utf-8", &body);
+    }
+    if request.method == "GET" && request.path == "/mark.png" {
+        return respond_bytes(&mut stream, "image/png", MARK_PNG);
     }
     if request.method == "GET" && request.path.starts_with("/oauth/google?") {
         let query = parse_form(request.path.split_once('?').expect("query").1);
@@ -301,7 +296,7 @@ fn serve<S: SecretStore>(mut stream: TcpStream, shared: &Shared<S>) -> std::io::
             refresh,
             started: std::time::Instant::now(),
         });
-        let body = drive_confirmation(lang, &home, &ticket, exists, false);
+        let body = drive_confirmation(lang, &home, &ticket, exists, None);
         return respond(&mut stream, 200, "text/html; charset=utf-8", &body);
     }
     let prefix = format!("/{}/", shared.token);
@@ -446,13 +441,7 @@ fn manage<S: SecretStore>(
                 };
                 let cloudflare_token = field(form, "cloudflare_token").to_string();
                 desktop
-                    .become_main(
-                        &*shared.secrets,
-                        &field(form, "recovery")
-                            .split_whitespace()
-                            .collect::<String>(),
-                        maintenance,
-                    )
+                    .become_main(&*shared.secrets, field(form, "recovery"), maintenance)
                     .and_then(|()| {
                         if cloudflare_token.is_empty() {
                             Ok(())
@@ -2155,7 +2144,7 @@ finally{{b.disabled=false;b.textContent=label;}}}});}}
 }
 
 /// The recovery password, once, with a copy button. Monospace and wrapping.
-/// The password in groups of four to read it back; Copy copies it without the spaces.
+/// Copy preserves the recovery words and their spaces.
 fn secret_block(language: Language, secret: &str) -> String {
     format!(
         "<div class=\"secret\"><code id=\"secret\" data-secret=\"{raw}\">{grouped}</code>\
@@ -2163,12 +2152,12 @@ fn secret_block(language: Language, secret: &str) -> String {
          document.getElementById('secret').dataset.secret).then(()=>{{toast('{copied}','ok')}})\">\
          {copy}</button><p class=\"hint\">{spaces}</p></div>",
         raw = escape(secret),
-        grouped = escape(&grouped_fingerprint(secret)),
+        grouped = escape(secret),
         copied = language.pick("Copied", "Copiada"),
         copy = language.pick("Copy", "Copiar"),
         spaces = language.pick(
-            "The spaces are only for reading. The password has none.",
-            "Os espaços são só para ler. A senha não tem espaços.",
+            "Save all 24 words in order, with a space between words.",
+            "Guarde as 24 palavras na ordem, com um espaço entre elas.",
         ),
     )
 }
@@ -2186,6 +2175,7 @@ fn page(language: Language, body: &str) -> String {
     format!(
         "<!doctype html><html lang=\"{}\"><head><meta charset=\"utf-8\">\
 <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
+<link rel=\"icon\" type=\"image/png\" href=\"/mark.png\">\
 <meta name=\"color-scheme\" content=\"light dark\"><title>Satchel</title><style>\
 :root{{--canvas:#FBFCFD;--card:#FFFFFF;--ink:#272735;--secondary:#666673;--accent:#4B5FE0;\
 --field:#F0F1F5;--line:#DDDDE5;--danger:#C02868;--success:#187A4E;--warning:#B34900}}\
@@ -2233,7 +2223,7 @@ button.quiet{{display:inline;width:auto;min-height:0;margin:0;padding:.25rem 0;b
 .secret{{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:1rem;margin:.75rem 0}}\
 .secret code{{display:block;font:1.05rem/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}}\
 code{{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}}\
-</style></head><body><main><div class=\"brand\"><img src=\"mark.png\" alt=\"\">Satchel</div>\
+</style></head><body><main><div class=\"brand\"><img src=\"/mark.png\" alt=\"\">Satchel</div>\
 {body}</main><div class=\"toasts\" id=\"toasts\"></div><script>\
 function toast(text,kind){{const box=document.getElementById('toasts');const t=document.createElement('div');\
 t.className='toast'+(kind==='error'?' bad':'');t.setAttribute('role',kind==='error'?'alert':'status');\

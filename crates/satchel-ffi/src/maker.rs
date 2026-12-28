@@ -131,7 +131,8 @@ pub(crate) fn create_phone_repository(
         let exists = location.config_present().map_err(|_| fail("unreachable"))?;
         let (role, password, recovery) = match (exists, &spec.recovery_password) {
             (true, Some(input)) => {
-                let recovery: String = input.split_whitespace().collect();
+                let recovery = satchel_core::normalize_recovery_password(input)
+                    .map_err(|_| fail("recovery_format"))?;
                 satchel_core::verify_recovery_password(&location, &recovery)
                     .map_err(|_| fail("recovery"))?;
                 let member = provision_device_key(&location, &recovery, &device)
@@ -214,7 +215,8 @@ pub(crate) fn create_phone_repository(
     };
     let password = match &spec.recovery_password {
         Some(input) => {
-            let password: String = input.split_whitespace().collect();
+            let password = satchel_core::normalize_recovery_password(input)
+                .map_err(|_| fail("recovery_format"))?;
             let location = setup.location().map_err(|_| fail("fields"))?;
             satchel_core::verify_recovery_password(&location, &password)
                 .map_err(|_| fail("recovery"))?;
@@ -277,7 +279,8 @@ pub(crate) fn authorize_phone(
     cloudflare: &str,
 ) -> Result<String, CatalogFailure> {
     let member = read_grant(Path::new(grant))?;
-    let recovery: String = recovery.split_whitespace().collect();
+    let recovery =
+        satchel_core::normalize_recovery_password(recovery).map_err(|_| CatalogFailure)?;
     if member.endpoint == "gdrive" {
         let location = open_grant(&member)?;
         satchel_core::verify_recovery_password(&location, &recovery).map_err(|_| CatalogFailure)?;
@@ -768,7 +771,7 @@ mod tests {
         let root = Temp::new("hold");
         let (password, grant_text) = made(&root.0);
         let grant = Path::new(&grant_text);
-        assert_eq!(password.len(), 64);
+        assert_eq!(password.split_whitespace().count(), 24);
         assert!(
             !root.0.join("grant.json").exists(),
             "nothing is written to disk"
@@ -954,7 +957,7 @@ mod tests {
 
         let prepared = recovery_prepare(&old_grant).expect("prepare");
         let (new_password, new_grant) = prepared.split_once('\n').expect("two parts");
-        assert_eq!(new_password.len(), 64);
+        assert_eq!(new_password.split_whitespace().count(), 24);
         assert_ne!(new_password, old_password);
         assert!(!grant_opens(new_grant), "prepare changes nothing");
         assert!(grant_opens(&old_grant));
@@ -1207,6 +1210,8 @@ mod tests {
         let user = satchel_core::device_key_user(&bucket, "repo", other.as_str()).expect("user");
         assert!(satchel_core::device_bucket_key_exists(&admin, &user).expect("listed"));
         let (recovery, _) = created.split_once('\n').expect("recovery");
+        assert!(!joined.contains(recovery));
+        assert!(!member_grant.contains(recovery));
         let mut restore: serde_json::Value = serde_json::from_str(&spec).expect("spec");
         let fields = restore.as_object_mut().expect("object");
         fields.remove("device_access_key_id");
@@ -1214,7 +1219,9 @@ mod tests {
         restore["recovery_password"] = serde_json::json!("wrong");
         let work = root.0.join("replacement");
         assert!(create_phone_repository(&restore.to_string(), &work).is_err());
-        restore["recovery_password"] = serde_json::json!(recovery);
+        assert_eq!(last_failure(), "recovery_format");
+        let formatted = recovery.split_whitespace().collect::<Vec<_>>().join("\n");
+        restore["recovery_password"] = serde_json::json!(formatted.to_uppercase());
         let restored = create_phone_repository(&restore.to_string(), &work)
             .expect("recover without another device");
         let (_, restored_grant) = restored.split_once('\n').expect("grant");

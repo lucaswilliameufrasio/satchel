@@ -53,7 +53,7 @@ Se o `doctor` indicar que falta OAuth, habilite a Drive API no seu projeto pesso
 cargo satchel setup-drive "/caminho/do/arquivo-baixado.json"
 ```
 
-Rode `cargo satchel run`, abra a configuração pela bandeja e escolha **Conectar Google Drive**. Selecione uma pasta de teste e, no navegador, autorize a conta dos 5 TB. Se o repositório for novo, confirme a criação e guarde a senha de recuperação. Se já existir, informe a senha existente.
+Rode `cargo satchel run`, abra a configuração pela bandeja e escolha **Conectar Google Drive**. Selecione uma pasta de teste e, no navegador, autorize a conta dos 5 TB. Se o repositório for novo, confirme a criação e guarde a frase de 24 palavras. Se já existir, informe a frase ou senha hexadecimal existente. Veja o [guia de recuperação e restic](recuperacao.md).
 
 Coloque um arquivo de conteúdo conhecido na pasta de teste. Confira no painel se a sincronização terminou e na conta Google se a pasta `Satchel` foi criada. O conteúdo legível deve continuar na pasta local; no Drive ficam as cópias cifradas.
 

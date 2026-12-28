@@ -80,7 +80,7 @@ fn folder_repository_is_created_by_one_device_and_joined_by_the_other_without_th
             None,
         )
         .expect("create");
-    assert_eq!(created.recovery_password.len(), 64);
+    assert_eq!(created.recovery_password.split_whitespace().count(), 24);
     assert_eq!(
         first_store.get(Account::RecoveryPassword).expect("get"),
         Some(created.recovery_password.clone())

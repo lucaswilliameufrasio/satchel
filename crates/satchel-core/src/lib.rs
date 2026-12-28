@@ -35,7 +35,7 @@ pub use r2keys::{
 };
 pub use setup::{
     CreatedRepository, ProvisionedKey, StorageSetup, check_storage, create_repository,
-    generate_recovery_password, provision_device_key,
+    generate_recovery_password, normalize_recovery_password, provision_device_key,
 };
 pub use storage::{SetupCheck, StorageKind, Versioning, check_setup};
 pub use sync::{

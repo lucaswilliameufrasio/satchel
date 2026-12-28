@@ -26,7 +26,7 @@ class CreateAndInviteTest {
         val password = result.password
         assertNotNull(password)
         assertTrue(result.stored)
-        assertEquals(64, password!!.length)
+        assertEquals(24, password!!.split(' ').size)
         // The grant is sealed in the Keystore: no plaintext file, and the password is not in the sealed one.
         assertFalse(File(root, "grant.json").exists())
         val sealed = File(root, "grant.enc").readBytes()

@@ -15,6 +15,10 @@ pub enum Error {
     #[error("recovery password is empty")]
     EmptyPassword,
 
+    /// The supplied recovery phrase or legacy password has an invalid format.
+    #[error("enter the 24 recovery words in order, or the old 64-character hex password")]
+    RecoveryFormat,
+
     /// A key id is not 64 lowercase hexadecimal characters.
     #[error("key id must be 64 lowercase hexadecimal characters")]
     KeyId,
