@@ -120,7 +120,7 @@ fn desktop_publishes_and_the_phone_reads_metadata_only() {
                     .expect("adb reverse")
                     .success()
             );
-            let package = "io.github.lucaswilliameufrasio.satchel";
+            let package = "com.lucaswilliameufrasio.satchel";
             let remote = format!("/data/user/0/{package}/cache/shared-test-spec.json");
             let saved = Command::new("adb")
                 .args([
@@ -137,8 +137,21 @@ fn desktop_publishes_and_the_phone_reads_metadata_only() {
                 .status()
                 .expect("adb");
             assert!(saved.success());
-            let result = Command::new("adb").args(["-s", &serial, "shell", "am", "instrument", "-w", "-e", "storeSpec", &remote,
-                "io.github.lucaswilliameufrasio.satchel.test/androidx.test.runner.AndroidJUnitRunner"]).output().expect("instrument");
+            let result = Command::new("adb")
+                .args([
+                    "-s",
+                    &serial,
+                    "shell",
+                    "am",
+                    "instrument",
+                    "-w",
+                    "-e",
+                    "storeSpec",
+                    &remote,
+                    "com.lucaswilliameufrasio.satchel.test/androidx.test.runner.AndroidJUnitRunner",
+                ])
+                .output()
+                .expect("instrument");
             let report = String::from_utf8_lossy(&result.stdout);
             assert!(
                 Command::new("adb")
@@ -360,7 +373,7 @@ fn write_phone_spec(path: &Path, bucket: &str, endpoint: &str) {
         "access_key_id": ACCESS_KEY,
         "secret_access_key": SECRET_KEY,
         "password": DEVICE_PASSWORD,
-        "work": "/data/user/0/io.github.lucaswilliameufrasio.satchel/cache/shared-work",
+        "work": "/data/user/0/com.lucaswilliameufrasio.satchel/cache/shared-work",
     });
     let text = serde_json::to_string(&body).expect("spec");
     if let Some(parent) = path.parent() {

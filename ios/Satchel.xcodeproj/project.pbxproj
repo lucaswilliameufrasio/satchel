@@ -501,7 +501,7 @@
 					"-framework",
 					Foundation,
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = io.github.lucaswilliameufrasio.satchel;
+				PRODUCT_BUNDLE_IDENTIFIER = com.lucaswilliameufrasio.satchel;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -546,7 +546,7 @@
 					"-framework",
 					Foundation,
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = io.github.lucaswilliameufrasio.satchel;
+				PRODUCT_BUNDLE_IDENTIFIER = com.lucaswilliameufrasio.satchel;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -568,7 +568,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = io.github.lucaswilliameufrasio.satchel.producttests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.lucaswilliameufrasio.satchel.producttests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -592,7 +592,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = io.github.lucaswilliameufrasio.satchel.producttests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.lucaswilliameufrasio.satchel.producttests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -610,7 +610,7 @@
 				DEVELOPMENT_TEAM = 4LH3F22NH6;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
-				PRODUCT_BUNDLE_IDENTIFIER = io.github.lucaswilliameufrasio.satchel.uitests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.lucaswilliameufrasio.satchel.uitests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -628,7 +628,7 @@
 				DEVELOPMENT_TEAM = 4LH3F22NH6;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
-				PRODUCT_BUNDLE_IDENTIFIER = io.github.lucaswilliameufrasio.satchel.uitests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.lucaswilliameufrasio.satchel.uitests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -675,7 +675,7 @@
 					"-framework",
 					Foundation,
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = io.github.lucaswilliameufrasio.satchel.files;
+				PRODUCT_BUNDLE_IDENTIFIER = com.lucaswilliameufrasio.satchel.files;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
@@ -724,7 +724,7 @@
 					"-framework",
 					Foundation,
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = io.github.lucaswilliameufrasio.satchel.files;
+				PRODUCT_BUNDLE_IDENTIFIER = com.lucaswilliameufrasio.satchel.files;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;

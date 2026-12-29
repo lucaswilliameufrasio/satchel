@@ -5,11 +5,11 @@
 	<key>CFBundleDisplayName</key>
 	<string>Satchel</string>
 	<key>SatchelKeychainGroup</key>
-	<string>$(AppIdentifierPrefix)io.github.lucaswilliameufrasio.satchel.shared</string>
+	<string>$(AppIdentifierPrefix)com.lucaswilliameufrasio.satchel.shared</string>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionFileProviderDocumentGroup</key>
-		<string>group.io.github.lucaswilliameufrasio.satchel</string>
+		<string>group.com.lucaswilliameufrasio.satchel</string>
 		<key>NSExtensionFileProviderSupportsEnumeration</key>
 		<true/>
 		<key>NSExtensionPointIdentifier</key>

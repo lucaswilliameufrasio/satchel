@@ -10,12 +10,12 @@ import Security
 /// the extension reads the same grant without a copy. An item an older build wrote
 /// in the app's own group moves to the shared group on the first read.
 enum GrantVault {
-    private static let service = "io.github.lucaswilliameufrasio.satchel"
+    private static let service = "com.lucaswilliameufrasio.satchel"
     static let main = "grant"
     /// The new grant while the recovery password changes. See `PhoneModel.changeRecovery`.
     static let pending = "grant-pending"
 
-    /// `$(AppIdentifierPrefix)io.github.lucaswilliameufrasio.satchel.shared`, from Info.plist.
+    /// `$(AppIdentifierPrefix)com.lucaswilliameufrasio.satchel.shared`, from Info.plist.
     static var sharedGroup: String? {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "SatchelKeychainGroup") as? String,
               !group.isEmpty, !group.hasPrefix("$(")

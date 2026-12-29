@@ -1,5 +1,13 @@
 # Progresso do desenvolvimento
 
+## Identificador do aplicativo (2026-12-28)
+
+O app passou de `io.github.lucaswilliameufrasio.satchel` para `com.lucaswilliameufrasio.satchel`: `applicationId` no Android e, no iOS, o bundle ID do app, da extensão (`….files`) e dos testes, o App Group (`group.…`) e o grupo e o serviço do Chaveiro. O pacote Kotlin e o `namespace` do Android continuam `io.github…`, porque as funções JNI em Rust levam esse nome; isso não aparece para o Google nem para a loja. As notas antigas abaixo guardam o identificador da época. Para o sistema é outro aplicativo: uma instalação antiga não é atualizada e não passa os dados para esta.
+
+`scripts/build-android-ffi.sh` ganhou permissão de execução; sem ela, o comando do roteiro falhava.
+
+**Verificação.** Android: testes JVM em debug e release, APK com o identificador novo e os 10 testes de aparelho no emulador API 35 (o `SharedStoreTest` pelo `floci_flow`). iOS: só a leitura dos arquivos de configuração; falta compilar e assinar num Mac, o que registra o App Group e os App IDs novos na conta Apple.
+
 ## Histórico e restauração (2026-12-25)
 
 Continuação do trabalho do OpenCode na branch `feat/open-on-both-devices`, sobre `2b5acab`, sem commit. A frase de 24 palavras e a pesquisa de Drive e Dropbox estão em [recuperacao.md](recuperacao.md) e [onboarding-drive-dropbox.md](onboarding-drive-dropbox.md).

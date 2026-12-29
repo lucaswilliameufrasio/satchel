@@ -7,10 +7,10 @@ type = "native"
 name = "Satchel"
 
 [android]
-package_name = "io.github.lucaswilliameufrasio.satchel"
+package_name = "com.lucaswilliameufrasio.satchel"
 
 [ios]
-bundle_id = "io.github.lucaswilliameufrasio.satchel"
+bundle_id = "com.lucaswilliameufrasio.satchel"
 project = "ios/Satchel.xcodeproj"
 scheme = "Satchel"
 signing = "automatic"

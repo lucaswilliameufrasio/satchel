@@ -228,7 +228,7 @@ final class PhoneModel: ObservableObject {
     /// The app group the app shares with its Files extension.
     nonisolated static var sharedContainer: URL? {
         FileManager.default.containerURL(
-            forSecurityApplicationGroupIdentifier: "group.io.github.lucaswilliameufrasio.satchel"
+            forSecurityApplicationGroupIdentifier: "group.com.lucaswilliameufrasio.satchel"
         )
     }
 

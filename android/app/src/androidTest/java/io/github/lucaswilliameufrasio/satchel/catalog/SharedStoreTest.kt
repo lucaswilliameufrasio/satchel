@@ -24,7 +24,7 @@ class SharedStoreTest {
         assertTrue(json.contains("\"follow\":\"see\""))
         assertFalse(json.contains("desk-bytes"))
         val work = File(
-            "/data/user/0/io.github.lucaswilliameufrasio.satchel/cache/shared-work/notes/from-desktop.txt",
+            "/data/user/0/com.lucaswilliameufrasio.satchel/cache/shared-work/notes/from-desktop.txt",
         )
         assertFalse(work.exists())
         val bytes = NativeCatalog.readStore(spec, "notes/from-desktop.txt")
