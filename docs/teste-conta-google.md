@@ -12,7 +12,7 @@ O que este roteiro ainda não cobre: fotos e pastas de outros apps, retenção e
    - **Aplicativo para computador**: baixe o JSON.
    - **Android**: pacote `com.lucaswilliameufrasio.satchel` e o SHA-1 do certificado que assina o APK que você vai instalar. Para a build de debug:
      `keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android -keypass android | grep SHA1`
-   - **iOS**: bundle ID `com.lucaswilliameufrasio.satchel`. Guarde `CLIENT_ID` e `REVERSED_CLIENT_ID`.
+   - **iOS**: bundle ID `com.lucaswilliameufrasio.satchel`. Guarde o `CLIENT_ID`.
 
 ## 1. Preparar as três builds
 
@@ -27,7 +27,11 @@ O que este roteiro ainda não cobre: fotos e pastas de outros apps, retenção e
   android/gradlew -p android -PsatchelGoogleDrive=true :app:installDebug
   ```
   Se o `gradlew` não existir, gere o wrapper como em [publicacao-mobile.md](publicacao-mobile.md).
-- **iPhone**: num Mac com a sua equipe pessoal, crie o `.xcconfig` local com `DEVELOPMENT_TEAM`, `SATCHEL_GOOGLE_IOS_CLIENT_ID` e `SATCHEL_GOOGLE_IOS_REVERSED_CLIENT_ID`, como no passo 3.2 de [publicacao-mobile.md](publicacao-mobile.md). O projeto não lê esse arquivo sozinho. No mesmo terminal, exporte `XCODE_XCCONFIG_FILE` com o caminho dele e confira com `-showBuildSettings` que a equipe e os IDs não são os do exemplo. Depois compile com `xcodebuild -project ios/Satchel.xcodeproj -scheme Satchel -destination 'platform=iOS,name=<seu iPhone>' -allowProvisioningUpdates build` e instale o `.app` gerado (o caminho aparece no fim da saída, em DerivedData) com `xcrun devicectl device install app --device <id do iPhone> <caminho do .app>`; o id sai de `xcrun devicectl list devices`. Pelo botão Run do Xcode, sem esse arquivo, o Google Drive não aparece. O iPhone físico ainda não foi validado; se a assinatura falhar, anote a mensagem.
+- **iPhone**, num Mac com Xcode e a sua conta Apple pessoal conectada nele:
+  ```sh
+  cargo satchel iphone
+  ```
+  O comando pede o `CLIENT_ID` do cliente iOS (só na primeira vez), mostra os iPhones pareados para você escolher, compila, instala e abre o app. Pelo botão Run do Xcode o Google Drive não aparece, porque ele não lê esse `CLIENT_ID`. O iPhone físico ainda não foi validado; se a assinatura falhar, anote a mensagem.
 
 ## 2. PC: criar e guardar a frase
 

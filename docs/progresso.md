@@ -1,5 +1,9 @@
 # Progresso do desenvolvimento
 
+## Instalar no iPhone por um comando (2026-12-29)
+
+`cargo satchel iphone`, num Mac com Xcode, pede o `CLIENT_ID` do cliente iOS na primeira vez, lista os iPhones pareados, e compila, instala e abre o app no escolhido. O `CLIENT_ID` fica em `~/.config/satchel/ios.xcconfig`, fora do checkout. Testado no Linux com `xcrun` e `xcodebuild` simulados: escolha, número inválido, falha de build e app que instala mas não abre. Falta rodar num Mac com um iPhone de verdade.
+
 ## Identificador do aplicativo (2026-12-28)
 
 O app passou de `io.github.lucaswilliameufrasio.satchel` para `com.lucaswilliameufrasio.satchel`: `applicationId` no Android e, no iOS, o bundle ID do app, da extensão (`….files`) e dos testes, o App Group (`group.…`) e o grupo e o serviço do Chaveiro. O pacote Kotlin e o `namespace` do Android continuam `io.github…`, porque as funções JNI em Rust levam esse nome; isso não aparece para o Google nem para a loja. As notas antigas abaixo guardam o identificador da época. Para o sistema é outro aplicativo: uma instalação antiga não é atualizada e não passa os dados para esta.

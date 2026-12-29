@@ -49,6 +49,7 @@ Na raiz do repositório, rode `cargo satchel --help`. A ferramenta guia a config
 | `cargo satchel doctor` | Verifica o cliente OAuth e mostra como criá-lo no Google Cloud se estiver faltando. Não valida o login. |
 | `cargo satchel setup-drive /caminho/do/arquivo.json` | Instala o JSON do cliente OAuth **Aplicativo para computador** no diretório local de configuração. Só precisa rodar uma vez. |
 | `cargo satchel run` | Abre o app local. Na bandeja, entre em configuração e escolha **Conectar Google Drive**. |
+| `cargo satchel iphone` | No Mac com Xcode: escolhe um iPhone pareado, compila, instala e abre o app. |
 | `cargo satchel check` | Roda formatação, Clippy e testes Rust. Consulte os pré-requisitos em [TESTING_STANDARD.md](TESTING_STANDARD.md). |
 | `cargo satchel build` | Gera localmente o binário release com o cliente OAuth configurado. Não publica. |
 
