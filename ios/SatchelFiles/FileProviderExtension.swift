@@ -2,14 +2,14 @@ import FileProvider
 import Foundation
 import os
 
-let providerLog = Logger(subsystem: "io.github.lucaswilliameufrasio.satchel.files", category: "provider")
+let providerLog = Logger(subsystem: "com.lucaswilliameufrasio.satchel.files", category: "provider")
 
 /// The Files app's view of the Satchel catalog. Read-only in this cut: browsing
 /// and opening work, and opening a file downloads its newest version.
 final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
     private let domain: NSFileProviderDomain
     private let source: ProviderSource
-    private let queue = DispatchQueue(label: "io.github.lucaswilliameufrasio.satchel.files")
+    private let queue = DispatchQueue(label: "com.lucaswilliameufrasio.satchel.files")
 
     required init(domain: NSFileProviderDomain) {
         self.domain = domain

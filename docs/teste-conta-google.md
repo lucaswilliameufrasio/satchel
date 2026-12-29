@@ -10,9 +10,9 @@ O que este roteiro ainda não cobre: fotos e pastas de outros apps, retenção e
 2. Na tela de consentimento, deixe em *Testing* e adicione a conta dos 5 TB como **usuário de teste**.
 3. Crie três clientes OAuth **no mesmo projeto** (senão um aparelho não enxerga os arquivos do outro com `drive.file`):
    - **Aplicativo para computador**: baixe o JSON.
-   - **Android**: pacote `io.github.lucaswilliameufrasio.satchel` e o SHA-1 do certificado que assina o APK que você vai instalar. Para a build de debug:
+   - **Android**: pacote `com.lucaswilliameufrasio.satchel` e o SHA-1 do certificado que assina o APK que você vai instalar. Para a build de debug:
      `keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android -keypass android | grep SHA1`
-   - **iOS**: bundle ID `io.github.lucaswilliameufrasio.satchel`. Guarde `CLIENT_ID` e `REVERSED_CLIENT_ID`.
+   - **iOS**: bundle ID `com.lucaswilliameufrasio.satchel`. Guarde `CLIENT_ID` e `REVERSED_CLIENT_ID`.
 
 ## 1. Preparar as três builds
 

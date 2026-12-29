@@ -9,7 +9,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "io.github.lucaswilliameufrasio.satchel"
+        applicationId = "com.lucaswilliameufrasio.satchel"
         minSdk = 26
         targetSdk = 35
         versionCode = 1

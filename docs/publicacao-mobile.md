@@ -20,8 +20,8 @@ Os comandos `-dry-run` abaixo isolam o cache do Fastlane. Na v2.5.0, um plano po
 
 Cadastre os clientes desktop, Android e iOS no **mesmo projeto Google Cloud pessoal**, com a Drive API habilitada. Para uma versão pública, o consentimento deve permitir que os usuários da loja entrem; não deixe o projeto OAuth em *Testing* com uma lista fechada. Se o Google Cloud exigir verificação, conclua-a antes de abrir a versão ao público.
 
-- **Android:** o cliente OAuth usa `io.github.lucaswilliameufrasio.satchel` e o **SHA-1 do certificado de assinatura do app** em **Play Console → Integridade do app**. O certificado de upload serve para enviar o AAB, mas não assina o APK entregue pelo Play. Para um APK local, cadastre também o certificado que assina aquele APK. O `release.toml` já habilita Google Drive nas builds Android.
-- **iOS:** use o cliente iOS do bundle ID `io.github.lucaswilliameufrasio.satchel` e guarde o `CLIENT_ID` e o `REVERSED_CLIENT_ID` para a configuração do Xcode abaixo.
+- **Android:** o cliente OAuth usa `com.lucaswilliameufrasio.satchel` e o **SHA-1 do certificado de assinatura do app** em **Play Console → Integridade do app**. O certificado de upload serve para enviar o AAB, mas não assina o APK entregue pelo Play. Para um APK local, cadastre também o certificado que assina aquele APK. O `release.toml` já habilita Google Drive nas builds Android.
+- **iOS:** use o cliente iOS do bundle ID `com.lucaswilliameufrasio.satchel` e guarde o `CLIENT_ID` e o `REVERSED_CLIENT_ID` para a configuração do Xcode abaixo.
 
 ## 2. Google Play: AAB assinado e teste interno
 
@@ -63,7 +63,7 @@ Cadastre os clientes desktop, Android e iOS no **mesmo projeto Google Cloud pess
 
 ## 3. iOS: archive assinado e TestFlight
 
-1. No [Apple Developer](https://developer.apple.com/account/), na equipe pessoal de publicação, registre os App IDs `io.github.lucaswilliameufrasio.satchel` e `io.github.lucaswilliameufrasio.satchel.files`. Associe **os dois** ao App Group `group.io.github.lucaswilliameufrasio.satchel`. O app e a extensão Arquivos também compartilham o grupo de chaveiro declarado nos arquivos `.entitlements`. No [App Store Connect](https://appstoreconnect.apple.com/), crie o app usando o identificador principal e gere uma chave de API com as permissões necessárias para upload e provisionamento. Guarde o `.p8`, o Key ID e o Issuer ID para o `setup`.
+1. No [Apple Developer](https://developer.apple.com/account/), na equipe pessoal de publicação, registre os App IDs `com.lucaswilliameufrasio.satchel` e `com.lucaswilliameufrasio.satchel.files`. Associe **os dois** ao App Group `group.com.lucaswilliameufrasio.satchel`. O app e a extensão Arquivos também compartilham o grupo de chaveiro declarado nos arquivos `.entitlements`. No [App Store Connect](https://appstoreconnect.apple.com/), crie o app usando o identificador principal e gere uma chave de API com as permissões necessárias para upload e provisionamento. Guarde o `.p8`, o Key ID e o Issuer ID para o `setup`.
 
 2. Em Bash, no Mac pessoal, prepare os alvos Rust e crie um `.xcconfig` local fora do checkout. No exemplo, substitua os três valores pelo **Team ID pessoal** e pelos identificadores do cliente iOS:
 

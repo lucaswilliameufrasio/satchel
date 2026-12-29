@@ -4,11 +4,11 @@
 <dict>
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>group.io.github.lucaswilliameufrasio.satchel</string>
+		<string>group.com.lucaswilliameufrasio.satchel</string>
 	</array>
 	<key>keychain-access-groups</key>
 	<array>
-		<string>$(AppIdentifierPrefix)io.github.lucaswilliameufrasio.satchel.shared</string>
+		<string>$(AppIdentifierPrefix)com.lucaswilliameufrasio.satchel.shared</string>
 		<string>$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	</array>
 </dict>
