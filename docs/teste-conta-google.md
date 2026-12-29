@@ -31,7 +31,7 @@ O que este roteiro ainda não cobre: fotos e pastas de outros apps, retenção e
   ```sh
   cargo satchel iphone
   ```
-  O comando pede o `CLIENT_ID` do cliente iOS (só na primeira vez), mostra os iPhones pareados para você escolher, compila, instala e abre o app. Pelo botão Run do Xcode o Google Drive não aparece, porque ele não lê esse `CLIENT_ID`. O iPhone físico ainda não foi validado; se a assinatura falhar, anote a mensagem.
+  O comando pede o `CLIENT_ID` do cliente iOS (só na primeira vez; digite `?` para ver como criar), mostra os iPhones pareados para você escolher, compila, instala e abre o app. Pelo botão Run do Xcode o Google Drive não aparece, porque ele não lê esse `CLIENT_ID`. O iPhone físico ainda não foi validado; se a assinatura falhar, anote a mensagem.
 
 ## 2. PC: criar e guardar a frase
 

@@ -10,6 +10,28 @@ const GOOGLE_SUFFIX: &str = ".apps.googleusercontent.com";
 /// Xcode reads this file through `XCODE_XCCONFIG_FILE`; it stays outside the checkout.
 const XCCONFIG: &str = "ios.xcconfig";
 
+const GOOGLE_STEPS: &str = "
+Como criar o CLIENT_ID do iPhone (os nomes na tela podem variar com o idioma):
+
+  1. Escolha o projeto do Satchel no topo da página, o mesmo do cliente do computador.
+     Se ainda não existe, crie: https://console.cloud.google.com/projectcreate
+  2. Ative a Google Drive API:
+     https://console.cloud.google.com/apis/library/drive.googleapis.com
+  3. Se o Google pedir, configure a tela de consentimento, com público Externo:
+     https://console.cloud.google.com/auth/overview
+  4. Em Público-alvo, adicione como usuário de teste a conta Google que vai guardar os arquivos:
+     https://console.cloud.google.com/auth/audience
+  5. Crie o cliente:
+     https://console.cloud.google.com/auth/clients/create
+       Tipo de aplicativo: iOS
+       Nome: Satchel iPhone
+       ID do pacote (bundle ID): com.lucaswilliameufrasio.satchel
+       ID da App Store e ID da equipe: deixe em branco
+  6. Copie o ID do cliente, que termina em .apps.googleusercontent.com, e cole aqui.
+
+O cliente do computador é outro, do tipo Aplicativo para computador. O dele não serve aqui.
+";
+
 #[derive(Debug, PartialEq)]
 struct Phone {
     /// The id `devicectl` takes.
@@ -81,16 +103,22 @@ fn google_config(config_dir: &Path) -> Result<Option<PathBuf>, String> {
     }
     println!(
         "Cole o CLIENT_ID do cliente OAuth do tipo iOS (bundle ID {BUNDLE_ID}).\n\
-         Crie em https://console.cloud.google.com/auth/clients, no mesmo projeto do cliente do computador.\n\
-         Enter vazio continua sem Google Drive."
+         Crie em https://console.cloud.google.com/auth/clients\n\
+         Digite ? para ver o passo a passo. Enter vazio continua sem Google Drive."
     );
-    let id = ask("CLIENT_ID: ")?;
-    if id.is_empty() {
-        return Ok(None);
-    }
-    let text = xcconfig(&id).ok_or_else(|| {
-        format!("O CLIENT_ID precisa terminar em {GOOGLE_SUFFIX}. Copie de novo.")
-    })?;
+    let text = loop {
+        let answer = ask("CLIENT_ID: ")?;
+        match answer.as_str() {
+            "" => return Ok(None),
+            "?" => println!("{GOOGLE_STEPS}"),
+            id => match xcconfig(id) {
+                Some(text) => break text,
+                None => println!(
+                    "O CLIENT_ID precisa terminar em {GOOGLE_SUFFIX}. Copie de novo ou digite ?."
+                ),
+            },
+        }
+    };
     fs::create_dir_all(config_dir)
         .and_then(|()| fs::write(&path, text))
         .map_err(|err| format!("Não foi possível salvar {}: {err}", path.display()))?;
@@ -244,6 +272,12 @@ mod tests {
         for wrong in ["0", "3", "x"] {
             assert_eq!(picked(wrong, 2), None);
         }
+    }
+
+    #[test]
+    fn the_steps_name_the_real_bundle_id() {
+        assert!(GOOGLE_STEPS.contains(BUNDLE_ID));
+        assert!(GOOGLE_STEPS.contains(GOOGLE_SUFFIX));
     }
 
     #[test]
