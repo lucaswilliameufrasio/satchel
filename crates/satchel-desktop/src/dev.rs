@@ -8,11 +8,12 @@ use crate::default_config_dir;
 use crate::google::{CLIENT_FILE, Registration};
 
 const HELP: &str = "\
-Desenvolvimento local do Satchel (desktop)
+Desenvolvimento local do Satchel
 
   cargo satchel doctor                     Confere se o cliente OAuth está disponível
   cargo satchel setup-drive <arquivo.json> Instala o cliente OAuth baixado do Google
   cargo satchel run                        Abre o app local para testar
+  cargo satchel iphone                     No Mac: escolhe o iPhone, compila, instala e abre
   cargo satchel check                      Roda formatação, Clippy e testes Rust
   cargo satchel build                      Gera a build release com Google Drive";
 
@@ -42,6 +43,7 @@ pub fn command(args: impl Iterator<Item = OsString>) -> Result<bool, String> {
             }
             return Ok(true);
         }
+        [arg] if arg == "iphone" => crate::iphone::run(&default_config_dir())?,
         [arg] if arg == "check" => {
             cargo(&["fmt", "--all", "--check"], None)?;
             cargo(&["clippy", "--all-targets", "--", "-D", "warnings"], None)?;
